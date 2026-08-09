@@ -27,6 +27,10 @@
 #include "occasions.h"
 #include "needhelp.h"
 #include "leds.h"
+#include "trigger.h"
+#if TRIGGER_USE_RC522
+#include "rc522.h"
+#endif
 #include "verscmp.h"
 #if WIFI_ENABLE
 #include "wifi.h"
@@ -534,6 +538,11 @@ static void cli_show_seq(char paths[][CD_PATH_MAX], int n, anim_id_t anim)
 //                        now, without waiting months or faking the clock).
 static int cmd_countdown(int argc, char **argv)
 {
+    // Ahead of everything else, because the numeric branch below uses atoi()
+    // and atoi("why") is 0 - so this read as `countdown 0` and cheerfully
+    // played the "today" tier instead of explaining itself.
+    if (argc >= 2 && strcmp(argv[1], "why") == 0) { countdown_why(); return 0; }
+
     // `countdown due [uid-hex]` - exercise the real once-per-day-per-band gate
     // (uid defaults to the button pseudo-band). Fires at most once per day per
     // uid; run it twice to see the second call skip.
@@ -643,6 +652,106 @@ static int cmd_update_mode(int argc, char **argv)
 #endif
 
 // On-device unit test for the pure version-compare logic.
+// ---------------------------------------------------------------------------
+// reader - measure what the RC522 actually reports, instead of reasoning about
+// what it ought to. Issue #51 was guessed at twice and reverted twice; both
+// guesses were about "has the card left the field?", which is a question the
+// firmware currently answers by inference. This measures it.
+//
+// The sampling runs on the main task (SPI has one owner); this command only
+// arms it, waits, and prints. Nothing plays while a watch is running.
+// ---------------------------------------------------------------------------
+static void reader_wait(void)
+{
+    while (trigger_watch_active()) vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(50));          // let the last sample land
+    trigger_watch_report();
+}
+
+#define RULE "------------------------------------------------------------"
+
+// The instruction has to survive a scrolling console. Blank lines above and
+// below, a rule, and the action on its own line - then a slow tick, so the cue
+// is readable rather than something you catch the tail of.
+static void reader_cue(const char *what, int lead_s)
+{
+    printf("\n\n\n%s\n\n   >>>  %s  <<<\n\n   starting in:", RULE, what);
+    fflush(stdout);
+    for (int i = lead_s; i > 0; i--) {
+        printf(" %d", i);
+        fflush(stdout);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    printf("\n\n   *** GO - measuring now ***\n%s\n\n", RULE);
+    fflush(stdout);
+}
+
+static void reader_phase(const char *prompt, int lead_s, int secs, const char *note)
+{
+    reader_cue(prompt, lead_s);
+    trigger_watch_start(secs, note);
+    reader_wait();
+}
+
+static int cmd_reader(int argc, char **argv)
+{
+    if (argc >= 2 && strcmp(argv[1], "watch") == 0) {
+        int secs = (argc >= 3) ? atoi(argv[2]) : 10;
+        printf("watching for %d s - nothing will play. Move the card as you like.\n", secs);
+        trigger_watch_start(secs, (argc >= 4) ? argv[3] : "manual");
+        reader_wait();
+        return 0;
+    }
+#if TRIGGER_USE_RC522
+    if (argc >= 3 && strcmp(argv[1], "wake") == 0) {
+        bool w = (strcmp(argv[2], "wupa") == 0);
+        rc522_set_wupa(w);
+        printf("wake command is now %s\n", w ? "WUPA 0x52" : "REQA 0x26");
+        return 0;
+    }
+#endif
+    if (argc >= 2 && strcmp(argv[1], "test") != 0) {
+        printf("usage: reader test | reader watch [secs] | reader wake reqa|wupa\n");
+        return 1;
+    }
+
+    // The scripted run. Five phases, each announced with a slow countdown so
+    // the card moves when the measurement expects it to.
+    //
+    // Background logging goes to WARN for the duration. Wi-Fi and the asset
+    // sync chatter on their own schedule, and an INFO line landing between the
+    // cue and the GO is how you miss the cue.
+    esp_log_level_set("*", ESP_LOG_WARN);
+
+    printf("\n\nReader test: five phases, about two minutes.\n"
+           "Each phase tells you what to do and counts down 10 s before it\n"
+           "starts measuring. Moving the card early or late is the one thing\n"
+           "that spoils the data, so wait for GO.\n");
+
+#if TRIGGER_USE_RC522
+    rc522_set_wupa(false);
+#endif
+    reader_phase("Take EVERYTHING off the reader",                 10,  4, "1 empty, REQA");
+    reader_phase("PLACE a card on the reader and LEAVE it there",  10, 12, "2 resting, REQA");
+    reader_phase("LIFT the card off and hold it well away",        10,  6, "3 lifted, REQA");
+
+#if TRIGGER_USE_RC522
+    printf("\n\n%s\n  Same again, but waking cards with WUPA instead of REQA.\n%s\n",
+           RULE, RULE);
+    rc522_set_wupa(true);
+    reader_phase("PLACE the card back on the reader and LEAVE it", 10, 12, "4 resting, WUPA");
+    reader_phase("LIFT the card off again",                        10,  6, "5 lifted, WUPA");
+    rc522_set_wupa(false);                  // back to shipped behaviour
+    printf("\nwake command restored to REQA 0x26 (shipped default).\n");
+#endif
+    esp_log_level_set("*", ESP_LOG_INFO);
+
+    printf("\nWhat matters: 'ok %%' in phases 2 and 4 (a resting card), and\n"
+           "'longest quiet run' in 2 vs 3. If quiet runs while resting overlap\n"
+           "the quiet after a lift, presence can't be inferred from reads alone.\n");
+    return 0;
+}
+
 static int cmd_selftest(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -864,6 +973,12 @@ void cli_start(void)
         .help    = "Days to the trip; 'countdown <days>' force-plays that tier",
         .func    = &cmd_countdown,
     };
+    const esp_console_cmd_t reader_cmd = {
+        .command = "reader",
+        .help    = "Measure the card reader (scripted test, or a raw watch)",
+        .hint    = "[test | watch [secs] | wake reqa|wupa]",
+        .func    = &cmd_reader,
+    };
     const esp_console_cmd_t selftest_cmd = {
         .command = "selftest",
         .help    = "Run on-device unit tests (version_cmp)",
@@ -898,6 +1013,7 @@ void cli_start(void)
     ESP_ERROR_CHECK(esp_console_cmd_register(&trip_cmd));
     ESP_ERROR_CHECK(esp_console_cmd_register(&needhelp_cmd));
     ESP_ERROR_CHECK(esp_console_cmd_register(&countdown_cmd));
+    ESP_ERROR_CHECK(esp_console_cmd_register(&reader_cmd));
     ESP_ERROR_CHECK(esp_console_cmd_register(&selftest_cmd));
 #if WIFI_ENABLE
     ESP_ERROR_CHECK(esp_console_cmd_register(&updatemode_cmd));

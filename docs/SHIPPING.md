@@ -94,6 +94,81 @@ A hash mismatch means every device refuses the update. Cheaper to find here.
 
 ---
 
+## Audio: two corpora, and only one may be published
+
+The device carries two kinds of audio and they have different origins. Nothing
+in the tooling separates them today — the split lives in your head and in this
+section, which is why it's written down.
+
+| | what it is | may it be published? |
+|---|---|---|
+| **Made** | ElevenLabs output on a paid plan — the Walt/Imagineer voice, the caretaker, Santa. Countdown bank, `Program/` prompts. | **Yes**, subject to plan terms |
+| **Sampled** | Disney attraction audio. Your twelve cues *and* the six inherited from the Adafruit project. | **No** |
+
+Personal use is not the question and never has been. This applies at the word
+**public**: a release pack, the public mirror, anything with a URL somebody
+else could find.
+
+### The Adafruit six are not a safe harbour
+
+`chime`, `excellent`, `foolish`, `hello`, `operational`, `startours` came from
+the Adafruit Magic Band Reader guide, and it is tempting to treat them as
+cleared because Adafruit is a real company. Checked, 2026-08:
+
+- `code.py` carries `SPDX-License-Identifier: MIT` — **that governs the Python
+  file.** There is no LICENSE covering `sounds/`.
+- The guide page states nothing about where the audio came from or under what
+  terms.
+- Adafruit's own Learning System publishes at least one audio asset "all rights
+  reserved", so media in their guides is not uniformly MIT by default.
+- The clips are identifiable attraction audio — `foolish` is the Haunted
+  Mansion line, `startours` is Star Tours.
+
+**Good faith downstream inherits the same gap.** Adafruit acting in good faith
+does not transfer rights they don't hold. Treat the six as *sampled*, exactly
+like the twelve.
+
+### What this means for the floor
+
+`chime` is the fallback for every unresolvable cue (#57), so it **must** live
+in whatever pack is public. Today's `chime.wav` is inherited from that same
+Adafruit folder — so the floor is currently borrowed, which is the one place
+it can't be.
+
+Fix before any public pack: **generate a neutral chime we own.** Small change,
+and it unblocks the rest. A default pack of a clean chime, `operational` in the
+Walt voice, and the countdown bank is a complete, working, entirely-ours
+MagicMaker — which is what a public default should be.
+
+### Point at the source; don't carry it
+
+The public story for sampled audio is a **link, not a file**. The Adafruit
+Magic Band Reader guide is the natural example to send people to — it's where
+this project started, its `code.py` is MIT, and anyone can fetch its sounds
+themselves on the same footing we did. A pointer isn't redistribution.
+
+So the public README says *"the original project's sounds are here, and you
+add your own"*, and the default pack ships none of them. That also forces the
+device to be genuinely usable with zero sampled audio, which is the floor
+question again and the right pressure to be under.
+
+**Assert it, don't remember it.** The mirror currently tracks no audio at all
+(verified), but mirroring is a copy and `reference/` is full of `.wav`. One
+line, run with the privacy scan:
+
+```powershell
+# from C:\DEV\Disney-Magic-Band — must print 0
+(git -C MagicMaker ls-files | Select-String -Pattern '\.(wav|mp3|ogg|flac)$').Count
+```
+
+Non-zero means audio crossed. Stop and look at what, before pushing.
+
+### Also check before publishing generated voice
+
+Plan terms cover output, but two things don't follow from the plan alone:
+**attribution** requirements, and whether distributing a *custom or cloned
+voice* is allowed as distinct from distributing its output.
+
 ## Two repos, and what must never cross
 
 | Repo | What it is |

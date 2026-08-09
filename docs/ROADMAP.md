@@ -276,6 +276,317 @@ future sync or the switch isn't worth having.
   **Absorbs #14 and #16**, which become a `base` and a per-band cue chance.
   Ships with `countdown why`, without which a quiet device and a broken one
   are indistinguishable.
+- ~~**#51 Let the same card interrupt its own moment**~~ and
+  ~~**#52 A resting card re-fires when the moment ends**~~ — **both DONE**, and
+  they turned out to be one bug. Kept in full because the failures are the
+  useful part.
+
+  Two attempts failed and were reverted (`e054008`), both reasoning about the
+  chip instead of measuring it:
+
+  - *"A failed read means the card left."* A resting card produces failed
+    reads, so it interrupted itself, repeatedly.
+  - *"Then measure the gap instead"* — a 500 ms threshold. A resting card
+    stopped interrupting mid-clip but **re-fired once the audio ended**, and
+    lifting the card **no longer interrupted at all**. Wrong in both directions
+    at once.
+
+  The third attempt started with instrumentation: `reader test` in the CLI
+  (`trigger_watch_*`, and `rc522_probe()` reporting *how far* a poll got rather
+  than a bool). Measured on this hardware, with a test card and a MagicBand,
+  both giving the same answer:
+
+  | | worst quiet run | |
+  |---|---|---|
+  | resting in the field | **one poll (~40 ms)** | 160 reads / 159 misses over 12 s, perfect alternation, **not one double-miss** |
+  | lifted away | **5360 ms and counting** | |
+
+  The alternation is the mechanism: a successful anticollision leaves the card
+  in READY, so it ignores the next REQA — and that ignored REQA is what returns
+  it to IDLE, so the poll after succeeds. Forever. WUPA (`0x52`) is identical;
+  a card in READY ignores that too, so the one-byte fix is dead and measured
+  dead rather than left as a maybe.
+
+  Two orders of magnitude of separation, so presence *is* recoverable from
+  reads — just not from a single one. `trigger.c` now runs a state machine:
+  PRESENT until **four consecutive misses** (~150 ms), and a tap is the
+  ABSENT → PRESENT edge, or a different UID arriving without a gap.
+
+  What that deleted, all of it a proxy for presence:
+  - `NFC_RETRIGGER_MS`, the 1500 ms cooldown — the direct cause of #52, since
+    `trigger_flush()` restarted it instead of requiring the card to leave.
+  - `trigger_flush()`'s body. It's a no-op hook now.
+  - the same-UID guard in `moment_interrupted()`, which stood in for "resting
+    band" and would have blocked the interrupt this enables.
+
+  The instrumentation stays in the firmware. It cost one flash and it is the
+  only reason the third attempt was not a third guess.
+
+  *Also worth keeping: two of my own display bugs corrupted the first trace.
+  The timeline array filled at 96 runs and later samples that matched the last
+  row kept folding into it, welding alternating runs into one fake 7700 ms run;
+  and the span was read off that truncated array. Max-run length and span are
+  now tracked independently of the display. A measurement harness needs its own
+  correctness argument — otherwise it just launders a guess into a number.*
+- **#53 Cheeky is tuned too low to be seen** — measured over nine consecutive
+  taps of one card at 166 days: three countdowns, **one** cheeky, five
+  chime-only. And that one only landed because the pressure had reached its
+  80% cap by tap 7.
+  Two things suppress it, and they compound:
+  1. **It resets on a band change** — correct, since "you keep tapping *this*
+     card" dies the moment you pick up another. But at a demo you cycle cards,
+     so it resets on nearly every tap and is effectively invisible.
+  2. **A tap where the countdown fires returns early and doesn't build cheeky
+     pressure** — right by the priority rules, but it means every countdown
+     costs cheeky a turn. Three of the nine taps above were silent for cheeky
+     for that reason alone.
+  Levers, cheapest first: give cheeky a **non-zero base** (~10–15) so even a
+  first tap can occasionally be cheeky; raise **`CHEEKY_STEP`** from 25 to ~35;
+  or let cheeky pressure build on countdown taps too, which is the biggest of
+  the three and the only one that changes the priority semantics.
+  The character is the point — a joke nobody hears isn't in the product.
+
+  **Held, deliberately.** A later six-tap run on a different card produced
+  cheeky *before* the countdown, which at 166 days out reads about right. One
+  discouraging trace isn't a tuning problem. Leave it until it disappoints
+  again, and don't change it in the same pass as anything else that affects
+  what you hear — two changes at once and the next trace explains nothing.
+- **#54 "Which cue" deserves the same treatment the rest of the ladder got** —
+  everything else the reader picks now runs through one mechanism. The cue
+  doesn't: it's a single assigned sound, plus a hardcoded 5% chance of a random
+  one, which is a special case wearing a percentage.
+
+  The obvious first step is a **per-band chance** — "Chimes 50% of the time,
+  random the other 50%". That makes `always` mean `100%`, turns the 5% into a
+  default rather than a rule, and closes the last inconsistency in
+  [sound-selection.md](sound-selection.md).
+
+  But that's the narrow version, and it's worth designing for the wider one
+  before building the narrow one, because they want different storage:
+
+  - **A weighted pool, set by the theme designer.** Christmas is 80%
+    sleigh-bells, 20% ho-ho-ho. The weights belong to the *set*, not to the
+    band — the person recording the theme is the one who knows the mix, and it
+    should arrive with the pack rather than be dialled in per card. Fits
+    naturally in `set.json`; needs nothing stored per band.
+  - **An ordered series.** A ghost story told across taps, in sequence. This is
+    the one with teeth: it needs *progress* — which is per-what? Per band is
+    wrong (the story shouldn't restart because someone else took a turn); per
+    set is probably right, and it has to survive a reboot, which means NVS.
+  - **Taps that don't advance.** Within a series, some taps are interruptions —
+    a creak, a distant laugh — that play *without* moving the story on. So a
+    cue needs to declare whether it advances, and the pool of interruptions is
+    a weighted pool again. The two shapes compose rather than compete.
+
+  Sequencing is the part to design first even though the per-band percentage is
+  what ships first: a chance is stateless, a series is not, and retrofitting
+  persistent per-set progress onto a stateless design is the more expensive
+  order to do it in.
+
+  **Absorbs #14 and #16.**
+- **#57 Cue identity vs cue rendition — how a theme crosses a season** — the
+  root `cues/` isn't a default, it's *a pack that happens to be unpacked at the
+  root and given no name*. That's why "keep the caretaker's sounds all year"
+  can't be expressed: the Disney cues aren't a layer, they're the floor.
+
+  **Two axes are collapsed into one.** A set answers both "what does the
+  countdown sound like" (bound to the **calendar** — a caretaker counting to
+  Christmas is wrong) and "what do taps sound like" (bound to **taste**). Only
+  the first is seasonal. Split them: an *occasion voice* (`cd/`, `Program/`)
+  chosen by date, and a *cue pack* (`cues/`) chosen by the owner. A set may
+  ship both; adopting one must not require the other. Root Disney becomes
+  `packs/classic/` — a named pack that merely happens to be the default, which
+  is what turns the Disney-ness from structural into a selection.
+
+  ### The distinction that resolves the override tension
+
+  - **Substitution** — your cue is replaced by a *different* sound. Overrides a
+    choice.
+  - **Rendition** — the *same id*, differently performed. Honours the choice
+    and changes the costume.
+
+  > **A seasonal pack may re-render any id you already chose. It may not
+  > change which id plays.**
+
+  Renditions can be automatic; substitutions need consent. Seasonal magic with
+  nothing to configure, and no contradiction with "a stated preference is not a
+  probability." `hide` remains the deliberate exception — a character refusing
+  a cue outright — and a hidden cue falls to `chime`.
+
+  **This needs no new mechanism.** Cues already merge per id, and bands store
+  ids rather than paths (#17), so `sets/hallow/cues/be-our-guest.mp3` already
+  makes a pinned band play *its own* cue in a Halloween costume every October,
+  with no re-enrollment, ever. What's missing is only that nobody can see which
+  ids exist to make renditions of.
+
+  ### `chime` becomes the guaranteed floor
+
+  Core space, a default animation, never hidden, never absent. Every
+  unresolvable cue lands there. **This is what makes sparse packs safe** — a
+  two-clip pack is legal because everything it doesn't answer has somewhere to
+  go. Today `chime` is one of eight Disney-adjacent cues with no special
+  status, and the silent-tap bug was a symptom of having no floor at all.
+
+  ### A "nothing installed" prompt
+
+  Core-only, like `welcome-magic` — a device with no packs is precisely the
+  device with no theme to speak in. Say what to *do*, not what's wrong:
+  *"I don't have any sounds yet. Visit magicmaker dot local to add some."*
+  Same reasoning as `needhelp`: the device's only channel to a person is its
+  voice.
+
+  ### A registry of cue ids
+
+  The genuinely new piece. A canonical list of what an id *means*, separate
+  from what a pack fills it with:
+
+  | id | role |
+  |---|---|
+  | `chime` | acknowledgment — **required**, the fallback for everything |
+  | `greet` | arrival |
+  | `farewell` | departure |
+  | `flourish` | something bigger |
+
+  Right now the vocabulary *is* the Disney filenames, so `be-our-guest` is at
+  once an id, a piece of content, and a licence question. A registry lets a
+  pack offer its `greet` without inheriting a Disney vocabulary, and gives the
+  theming app the list to present: *here are the cues in use — make a
+  Halloween rendition of any of them.* User-added ids stay first-class; they're
+  simply not in the registry, and a pack can still re-render them by name.
+
+  Watch: `operational` is both the boot prompt and an assignable cue, so it
+  belongs in both lists or it vanishes from one.
+
+  ### Resolution, and the rule underneath it
+
+  > **The fallback is a play-time decision, never a stored one.**
+
+  A band whose cue has gone missing keeps pointing at the missing id. Rewrite
+  the record to the fallback and removing a theme **permanently destroys the
+  enrollment** — reinstall Halloween in October and the band doesn't come back,
+  because the device forgot what it was for. Resolve-at-play-time is how it
+  works today and has to stay that way; it also makes the loss self-healing,
+  with no re-tapping twelve cards.
+
+  The test is **installed**, not *in season*:
+
+  ```
+  1. the band's pinned id, if the file exists   <- play it, even in July
+  2. the active theme's declared default        (set.json "default")
+  3. chime - the theme's rendition if it has one, else CORE
+  4. any installed cue                           (with a warning)
+  5. error - genuinely nothing installed
+  ```
+
+  **A theme declares its own fallback**, so a set that's mid-recording lands
+  somewhere in character rather than somewhere neutral. Steps 2 and 3 are
+  usually the same clip; the declaration exists so a theme can point elsewhere
+  without renaming. Step 3 needs no special-casing — `chime` merges per id like
+  any cue, so the theme's rendition is found automatically.
+
+  **Declared, not random** — an earlier draft drew randomly from the active
+  theme's cues. Deterministic is better: *a random fallback disguises the
+  fault, a deterministic one makes it legible.* Twelve broken bands each
+  playing something different looks like variety; twelve all playing the creak
+  is noticed in three taps. Fallback is a fault path, and unpredictability
+  there costs more than it buys.
+
+  > **The floor must survive a pack.** `assets_sync_pack` removes files absent
+  > from the manifest, so a core `chime` shipped as a synced asset can be
+  > *deleted by a pack* — quietly, leaving a device that is fine until the day
+  > something first falls back. Core chime belongs in the firmware image, or on
+  > an explicit never-remove list. A floor that a download can take away is not
+  > a floor.
+
+  **Step 1 in July is deliberate.** An assigned creaking door is a stated
+  preference and the season must not silently overrule it — the countdown-Off
+  principle again. Seasonality governs the default, not what an explicit choice
+  may do. It is also the only version of "let me keep the caretaker all year"
+  that needs no new mechanism.
+
+  **Step 2 replaces today's behaviour**, which draws randomly across everything
+  installed and so can answer a missing Halloween cue with Star Tours in
+  mid-October. Scoping the draw to the active theme keeps the moment in one
+  world.
+
+  Consequence to accept: a band in fallback is unpredictable and never says
+  why. That's the price of "wrong sound beats no sound", and the fix belongs in
+  the **web page** — show the band as *"assigned to `creak`, not installed"* —
+  not in the audio, where it would be announced on every tap.
+
+  ### Naming: reserve `chime`, defer the rest
+
+  A vocabulary exists to let packs interchange, and there is currently **one
+  pack**. Any role list written today would be derived from the Disney clips,
+  so it would fit Disney and pinch everything else — `be-our-guest` is content,
+  not a role, and the mapping exercise needs a second real pack to map against.
+  The caretaker is that pack and is nearly here.
+
+  Deferring is cheap because the retrofit is additive — a pack adopts roles
+  with a block in `set.json`:
+
+  ```json
+  "roles": { "greet": "be-our-guest", "chime": "chime" }
+  ```
+
+  No files renamed, no band re-enrolled: a role is an **alias to** an id, not a
+  replacement for one, so one clip serves both its content name and its role.
+  Deciding later costs a JSON block; deciding now and being wrong costs
+  renaming content that people have already assigned to cards.
+
+  So: reserve **`chime`** now — the fallback chain depends on it and it is
+  unambiguously a role — and settle the rest once the caretaker exists and the
+  overlap can be read off two real lists instead of guessed from one.
+- **#56 Number clips can't have takes; everything else can** — `put_count()`
+  appends one fixed filename per number, so `d1-2.mp3` is silently ignored,
+  while `lead`, `tail`, `cheeky`, `today`, `preamble` and every cue already
+  draw from a pool via `audio_pick_variant()`.
+
+  That makes numbers the one exception to an otherwise uniform rule — **every
+  id is a pool; one file is a pool of one** — and it's the wrong exception to
+  have. Numbers are the most-repeated clips in the set: a single `d3` is heard
+  every time the count lands on three days, forever, while the framing around
+  it varies.
+
+  The change is small: `put_count` calls `put_random_slot` instead of `put`.
+  Worth deciding whether numbers get a no-repeat slot like `lead`/`tail` — I'd
+  say no. `s_last` has three slots and the record packs two into an `int16_t`;
+  spending that on a clip you hear once a day, versus lead/tail which appear in
+  every single countdown, is a poor trade. Uniform random is fine here.
+
+  Do it **before** the theming app ships, so the app can assume pools
+  everywhere rather than special-casing numbers and then unlearning it.
+- **#55 A local page for cutting a take into a set** — runs in a browser on the
+  workbench, never on the device. Successor to
+  [assets/countdown-split/split.html](../assets/countdown-split/split.html),
+  which already does the decode-and-split part.
+
+  The workflow it should replace: record one take of the caretaker reading
+  *one, two, three … thirteen*, and end up with `d1.mp3` … `d13.mp3` named to
+  the layout, without hand-cutting thirteen files.
+
+  1. **Drop a file in.** Web Audio decodes it, silence detection proposes cuts,
+     the waveform shows where they landed.
+  2. **Fix the cuts by hand — this is the part that has to be good.** Silence
+     detection is reliably *almost* right: it splits inside a held word, or
+     runs two short ones together. So **join two adjacent clips** and **split
+     one clip at a point you pick** are not polish, they're the feature. Every
+     take will need a few.
+  3. **Drag pills into slots.** The set's required clips are the slots —
+     `d1`–`d13`, `w1`–`w4`, `and`, plus framing — read from `set.json`, so the
+     page knows what a complete set is and shows what's still missing. Dropping
+     a pill in a slot *is* the naming step. Recording a theme means 18 clips
+     and the failure mode is finding the gap in December.
+  4. **Save** straight into the set folder via the File System Access API — no
+     server, no upload.
+
+  Decide early: browsers **decode** MP3 but don't **encode** it. Either the
+  page writes WAV and something else converts, or it carries an encoder as
+  WASM. That choice decides whether this stays one file you double-click or
+  becomes a small project with a build, and the first is worth a lot here.
+
+  Not on the gift's critical path — it's a tool for making the packs, and the
+  packs can be made without it, just slowly.
 - **#15 Cheeky as a parenthetical** — play the band's own sound after it
 
 ## Interface and odds and ends

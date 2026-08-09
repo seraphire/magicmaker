@@ -97,8 +97,12 @@ static bool moment_interrupted(void)
 
     uint8_t uid[4], len = 0;
     if (!trigger_poll(uid, &len)) return false;
-    if (len >= 4 && s_current_len >= 4 && memcmp(uid, s_current_uid, 4) == 0)
-        return false;                       // same band still on the reader
+
+    // No same-UID check any more, and its absence is the point. trigger_poll()
+    // now returns true only when a card ARRIVES on an empty reader, so a band
+    // resting through its own show never gets here - which is what that check
+    // was standing in for. Keeping it would block the case we want: lift the
+    // same band, tap it again, and cut the clip short.
 
     for (int i = 0; i < (len < 4 ? len : 4); i++) s_pending_uid[i] = uid[i];
     s_pending_len = len;
@@ -182,11 +186,26 @@ static void celebrate(const char *sound, anim_id_t anim)
     if (sound && sound[0] && !strchr(sound, '/')) {
         if (!sound_path_for_id(sound, resolved, sizeof(resolved)) || !resolved[0]) {
             // The id names nothing this device holds - a theme that never
-            // arrived, or a clip retired out from under the band. Say so rather
-            // than playing silence, which is indistinguishable from a dead
-            // reader.
-            ESP_LOGW(TAG, "no sound for id '%s' - is its theme installed?", sound);
-            return;
+            // arrived, or a clip retired out from under the band.
+            //
+            // A TAP ALWAYS MAKES A SOUND. This used to log the problem and
+            // return, which said so only to a console nobody is reading and
+            // left the tap silent - indistinguishable from a dead reader, which
+            // is exactly what the old comment here said it was avoiding. Themes
+            // make it far likelier: a band enrolled to a theme-owned cue taps
+            // into nothing until that theme is installed.
+            //
+            // So fall back to any cue we do have. Wrong sound beats no sound:
+            // one is a puzzle, the other is a fault.
+            int n = sound_count();
+            const char *any = (n > 0) ? sound_path((int)(esp_random() % (uint32_t)n)) : NULL;
+            if (!any) {
+                ESP_LOGE(TAG, "no sound for id '%s', and no cues installed at all", sound);
+                return;                       // genuinely nothing to play
+            }
+            ESP_LOGW(TAG, "no sound for id '%s' (theme not installed?) - playing %s", sound, any);
+            snprintf(resolved, sizeof(resolved), "%s", any);
+            anim = anim_for_sound(resolved);  // and the look that goes with it
         }
         sound = resolved;
     }
@@ -790,22 +809,24 @@ void app_main(void)
             uint8_t cdanim = ANIM_CELEBRATE;
             int cdn = countdown_due(uid, uid_len, cdpaths, CD_MAX_CLIPS, &cdanim);
 
-            // The band's own sound comes FIRST, and the countdown follows it -
-            // they no longer replace each other. A band set to "always" used to
-            // never play its own sound at all, which is backwards: the scan is
-            // the thing you chose, and the countdown is an addition to it.
+            // A tap plays ONE thing. If a countdown or a cheeky line won its
+            // roll, it *displaces* the band's cue rather than following it.
             //
-            // Two shows rather than one merged sequence, so each keeps its own
-            // animation - a Star Tours band shouldn't turn into the countdown's
-            // colours just because a countdown is due. The fade at the end of
-            // the first is the beat between them; letting them run together
-            // would crash two thoughts into one sentence.
+            // This used to append: cue first, countdown second, on the reasoning
+            // that the scan is the thing you chose and the countdown is an
+            // addition to it. That held while countdowns were rare. Once the
+            // pressure model made them regular, the pair stopped reading as one
+            // moment - two unrelated statements stapled together, with no way to
+            // tell which one the tap had caused.
             //
-            // Cheeky lines are the exception. They're already a reply to tapping
-            // the same band repeatedly, so the band's sound has just played -
-            // saying it again would be the joke stepping on itself.
-            bool cheeky = (cdn > 0 && cdanim == ANIM_PULSE);
-            if (!cheeky && !s_pending) {
+            // Cheeky already worked this way and for the same reason: a joke
+            // about tapping the same card repeatedly shouldn't be preceded by
+            // the thing it's joking about. The countdown simply joins it.
+            //
+            // The invariant is unchanged - a tap always makes a sound. Nothing
+            // is skipped here, only replaced by something that also speaks.
+            bool displaced = (cdn > 0);
+            if (!displaced && !s_pending) {
                 const char *sound;
                 anim_id_t   anim;
                 if (resolve_tag(uid, uid_len, &sound, &anim, nvsbuf, sizeof(nvsbuf))) {
@@ -826,10 +847,9 @@ void app_main(void)
                 }
             }
 
-            // ...then the countdown, as a second thought rather than a
-            // replacement. Skipped if a new tap arrived during the first half -
-            // that tap is what someone is waiting on now, and the countdown will
-            // still be due next time.
+            // ...or, if it won, the countdown / cheeky line INSTEAD. Skipped if
+            // a new tap arrived while this was starting - that tap is what
+            // someone is waiting on now, and it will still be due next time.
             if (cdn > 0 && !s_pending && !moment_interrupted())
                 celebrate_seq(cdpaths, cdn, (anim_id_t)cdanim);
 

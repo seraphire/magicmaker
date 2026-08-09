@@ -35,6 +35,7 @@ static spi_device_handle_t s_spi = NULL;
 #define PCD_RESETPHASE  0x0F
 
 #define PICC_REQIDL     0x26   // REQA - wake IDLE cards
+#define PICC_REQALL     0x52   // WUPA - wake IDLE *and* halted cards
 #define PICC_ANTICOLL   0x93   // anticollision, cascade level 1
 
 #define MI_OK           0
@@ -177,16 +178,21 @@ esp_err_t rc522_init(void)
     return ESP_OK;
 }
 
-bool rc522_read_uid(uint8_t *uid, uint8_t *uid_len)
+static bool s_wupa = false;
+
+void rc522_set_wupa(bool on) { s_wupa = on; }
+bool rc522_get_wupa(void)    { return s_wupa; }
+
+rc522_stage_t rc522_probe(uint8_t *uid, uint8_t *uid_len)
 {
     uint8_t  buf[MAX_LEN];
     uint16_t bits = 0;
 
-    // REQA: is a card in the field?
+    // Wake: is a card in the field?
     rc522_write(BitFramingReg, 0x07);          // short frame (7 bits)
-    buf[0] = PICC_REQIDL;
+    buf[0] = s_wupa ? PICC_REQALL : PICC_REQIDL;
     if (rc522_to_card(PCD_TRANSCEIVE, buf, 1, buf, &bits) != MI_OK || bits != 0x10)
-        return false;
+        return RC522_QUIET;
 
     // Anticollision: read the 4-byte UID + BCC checksum.
     uint8_t  ser[MAX_LEN];
@@ -195,13 +201,18 @@ bool rc522_read_uid(uint8_t *uid, uint8_t *uid_len)
     ser[0] = PICC_ANTICOLL;
     ser[1] = 0x20;
     if (rc522_to_card(PCD_TRANSCEIVE, ser, 2, ser, &unLen) != MI_OK)
-        return false;
+        return RC522_WOKE;
 
     uint8_t chk = 0;
     for (int i = 0; i < 4; i++) chk ^= ser[i];
-    if (chk != ser[4]) return false;           // checksum mismatch -> garbage read
+    if (chk != ser[4]) return RC522_BCC;       // checksum mismatch -> garbage read
 
     memcpy(uid, ser, 4);
     *uid_len = 4;
-    return true;
+    return RC522_OK;
+}
+
+bool rc522_read_uid(uint8_t *uid, uint8_t *uid_len)
+{
+    return rc522_probe(uid, uid_len) == RC522_OK;
 }

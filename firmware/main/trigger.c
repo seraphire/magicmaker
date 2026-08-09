@@ -1,6 +1,7 @@
 #include "trigger.h"
 #include "config.h"
 #include <stdio.h>
+#include <string.h>
 #include <inttypes.h>
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -13,7 +14,159 @@ static const char *TAG = "trigger";
 // ===========================================================================
 #include "rc522.h"
 
-static int64_t s_last_trigger_us = 0;
+// --- presence, not reads (issues #51 and #52) -------------------------------
+// The reader answers "did this poll get a UID?", and for a long time the
+// firmware treated a miss as "the card is gone". Measured on this hardware,
+// with both a test card and a MagicBand, that is wrong in a very specific way:
+//
+//   a card resting in the field reads on exactly every OTHER poll.
+//
+// A successful anticollision leaves the card in READY, so it ignores the next
+// REQA - and that ignored REQA is what returns it to IDLE, so the poll after
+// succeeds. Strict alternation: over 12 s, 160 reads / 159 misses, with not one
+// double-miss. A card genuinely lifted goes quiet for 5+ seconds and stays
+// quiet. (WUPA behaves identically; a card in READY ignores that too.)
+//
+// So presence is recoverable from reads, just not from a single one. Two
+// consecutive misses never happened with a card present; four is the threshold,
+// ~150 ms at the frame cadence, with a wide margin on both sides.
+//
+// This replaces the old time-based cooldown outright. That cooldown was a proxy
+// for presence and it got both bugs wrong: a card left on the reader re-fired
+// when a show ended (#52), and lifting and re-tapping couldn't interrupt one
+// (#51). A tap is now the ABSENT -> PRESENT edge, which is what a tap has meant
+// all along.
+#define ABSENT_POLLS 4
+
+static bool    s_present = false;
+static int     s_quiet_run = 0;
+static uint8_t s_present_uid[4] = {0};
+static uint8_t s_present_len = 0;
+
+// --- watch mode (issue #51) ------------------------------------------------
+// A run is a stretch of consecutive samples that all landed on the same stage.
+// Runs, not raw samples: 600 lines of "ok" tell you nothing, but "ok x23 for
+// 460 ms, then quiet x2 for 40 ms" is the shape of the problem.
+#define WATCH_RUNS_MAX 96
+
+typedef struct {
+    uint8_t  stage;
+    uint16_t samples;
+    int32_t  at_ms;      // from the start of the watch
+    int32_t  dur_ms;
+} watch_run_t;
+
+static bool        s_watching = false;
+static int64_t     s_watch_t0_us = 0, s_watch_end_us = 0;
+static watch_run_t s_runs[WATCH_RUNS_MAX];
+static int         s_nruns = 0;
+static bool        s_runs_full = false;
+static uint32_t    s_stage_n[4] = {0};
+static uint32_t    s_samples = 0;
+static char        s_note[48] = {0};
+
+// Longest run per stage, tracked independently of the runs array. The array is
+// a fixed-size *display* of the timeline; these are the measurement. Deriving
+// the maximum from the array was wrong the first time out - once the array
+// filled, later samples that happened to match the last recorded run were
+// still folded into it, inventing one enormous run out of alternating ones.
+static int32_t s_max_dur[4] = {0};
+static int     s_cur_stage  = -1;
+static int32_t s_cur_from   = 0;
+static int32_t s_last_ms    = 0;
+
+static const char *stage_name(int s)
+{
+    switch (s) {
+        case RC522_QUIET: return "quiet";
+        case RC522_WOKE:  return "woke ";
+        case RC522_BCC:   return "bcc  ";
+        default:          return "ok   ";
+    }
+}
+
+static void watch_sample(rc522_stage_t st, int64_t now_us)
+{
+    int32_t at_ms = (int32_t)((now_us - s_watch_t0_us) / 1000);
+    s_samples++;
+    s_stage_n[st & 3]++;
+    s_last_ms = at_ms;
+
+    // Run length, independent of the timeline array.
+    if ((int)st != s_cur_stage) {
+        s_cur_stage = (int)st;
+        s_cur_from  = at_ms;
+    } else if (at_ms - s_cur_from > s_max_dur[st & 3]) {
+        s_max_dur[st & 3] = at_ms - s_cur_from;
+    }
+
+    if (s_runs_full) return;                // timeline is display only; totals go on
+    if (s_nruns > 0 && s_runs[s_nruns - 1].stage == (uint8_t)st) {
+        s_runs[s_nruns - 1].samples++;
+        s_runs[s_nruns - 1].dur_ms = at_ms - s_runs[s_nruns - 1].at_ms;
+        return;
+    }
+    if (s_nruns >= WATCH_RUNS_MAX) { s_runs_full = true; return; }
+    s_runs[s_nruns].stage   = (uint8_t)st;
+    s_runs[s_nruns].samples = 1;
+    s_runs[s_nruns].at_ms   = at_ms;
+    s_runs[s_nruns].dur_ms  = 0;
+    s_nruns++;
+}
+
+void trigger_watch_start(int seconds, const char *note)
+{
+    if (seconds < 1)  seconds = 1;
+    if (seconds > 120) seconds = 120;
+    s_nruns = 0; s_runs_full = false; s_samples = 0;
+    for (int i = 0; i < 4; i++) { s_stage_n[i] = 0; s_max_dur[i] = 0; }
+    s_cur_stage = -1; s_cur_from = 0; s_last_ms = 0;
+    snprintf(s_note, sizeof(s_note), "%s", note ? note : "");
+    s_watch_t0_us  = esp_timer_get_time();
+    s_watch_end_us = s_watch_t0_us + (int64_t)seconds * 1000000;
+    s_watching     = true;
+}
+
+bool trigger_watch_active(void) { return s_watching; }
+
+void trigger_watch_report(void)
+{
+    if (s_samples == 0) { printf("no samples - was a watch ever started?\n"); return; }
+
+    // From the last sample, not the last recorded run - the runs array stops
+    // growing once it fills, and reading the span off it under-reports a
+    // truncated watch by most of its length.
+    int32_t span = s_last_ms;
+    printf("\n--- reader watch %s%s%s ---\n",
+           s_note[0] ? "\"" : "", s_note, s_note[0] ? "\"" : "");
+    printf("%ld ms, %lu samples (~%ld ms apart), wake = %s\n",
+           (long)span, (unsigned long)s_samples,
+           (long)(s_samples > 1 ? span / (int32_t)(s_samples - 1) : 0),
+           rc522_get_wupa() ? "WUPA 0x52" : "REQA 0x26");
+
+    for (int i = 3; i >= 0; i--) {
+        if (!s_stage_n[i]) continue;
+        printf("  %s %6lu  %3lu%%%s\n", stage_name(i), (unsigned long)s_stage_n[i],
+               (unsigned long)(s_stage_n[i] * 100 / s_samples),
+               i == RC522_QUIET ? "   (wake unanswered - card gone, OR awake already)"
+             : i == RC522_WOKE  ? "   (a card IS there; anticollision failed)"
+             : i == RC522_BCC   ? "   (checksum failed - noise or two cards)" : "");
+    }
+
+    // The number that decides #51: the longest quiet stretch that happened
+    // *with a card still on the reader*. Any "card left" threshold has to sit
+    // above it, and below however long a real lift stays quiet.
+    printf("longest quiet run %ld ms | longest unbroken read %ld ms\n",
+           (long)s_max_dur[RC522_QUIET], (long)s_max_dur[RC522_OK]);
+
+    printf("timeline:\n");
+    for (int i = 0; i < s_nruns; i++)
+        printf("  %6ld ms  %s x%-4u  %ld ms\n", (long)s_runs[i].at_ms,
+               stage_name(s_runs[i].stage), s_runs[i].samples, (long)s_runs[i].dur_ms);
+    if (s_runs_full)
+        printf("  ... timeline truncated at %d runs; the totals above are complete\n",
+               WATCH_RUNS_MAX);
+}
 
 void trigger_init(void)
 {
@@ -22,7 +175,7 @@ void trigger_init(void)
         return;
     }
     ESP_LOGI(TAG, "RC522 RFID trigger ready - tap a card or 'band");
-    s_last_trigger_us = 0;
+    s_present = false; s_quiet_run = 0; s_present_len = 0;
 }
 
 bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
@@ -30,14 +183,42 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
     if (uid_len) *uid_len = 0;
 
     uint8_t raw[10], raw_len = 0;
-    if (!rc522_read_uid(raw, &raw_len)) return false;
 
-    int64_t now = esp_timer_get_time();
-    if ((now - s_last_trigger_us) < (int64_t)NFC_RETRIGGER_MS * 1000)
-        return false;                       // same tap still lingering
-    s_last_trigger_us = now;
+    // While watching, sample and report nothing: no moment starts, so the
+    // cadence stays even and the measurement isn't of the show.
+    if (s_watching) {
+        int64_t t = esp_timer_get_time();
+        watch_sample(rc522_probe(raw, &raw_len), t);
+        if (t >= s_watch_end_us) s_watching = false;
+        return false;
+    }
 
+    if (!rc522_read_uid(raw, &raw_len)) {
+        // A miss. Only a RUN of them means the field is empty - one on its own
+        // is the alternation above, and reacting to it is what made a resting
+        // card interrupt itself.
+        if (s_present && ++s_quiet_run >= ABSENT_POLLS) {
+            s_present     = false;
+            s_present_len = 0;
+            ESP_LOGD(TAG, "card left the field");
+        }
+        return false;
+    }
+
+    s_quiet_run = 0;
     uint8_t n = raw_len < 4 ? raw_len : 4;   // UID for the caller (up to 4 bytes)
+
+    // Already present, same card: not a new tap. This is the resting case, and
+    // it is the one that has to stay silent.
+    if (s_present && s_present_len == n && memcmp(s_present_uid, raw, n) == 0)
+        return false;
+
+    // Either the field was empty, or a different card is on it now - swapping
+    // one for another fast enough to skip the gap is still two taps.
+    s_present     = true;
+    s_present_len = n;
+    memcpy(s_present_uid, raw, n);
+
     for (int i = 0; i < n; i++) uid[i] = raw[i];
     if (uid_len) *uid_len = n;
 
@@ -49,9 +230,11 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
 
 void trigger_flush(void)
 {
-    uint8_t raw[10], raw_len = 0;
-    rc522_read_uid(raw, &raw_len);          // drop whatever is on the reader now
-    s_last_trigger_us = esp_timer_get_time();
+    // Deliberately does nothing to presence. A card still on the reader when a
+    // show ends is still present, so it can't re-fire - which is #52, and it is
+    // fixed by the state machine rather than by the cooldown this used to
+    // restart. Kept as a hook because main.c calls it at the end of a moment
+    // and the PN532/button builds still need one.
 }
 
 #elif TRIGGER_USE_NFC
@@ -265,3 +448,15 @@ void trigger_flush(void)
 }
 
 #endif // TRIGGER_USE_NFC
+
+#if !TRIGGER_USE_RC522
+// Watch mode measures the RC522's answers specifically. There is nothing
+// equivalent to measure on a button, and the PN532 reports presence itself.
+void trigger_watch_start(int seconds, const char *note)
+{
+    (void)seconds; (void)note;
+    printf("reader watch is RC522-only on this build\n");
+}
+bool trigger_watch_active(void) { return false; }
+void trigger_watch_report(void) { printf("reader watch is RC522-only on this build\n"); }
+#endif

@@ -74,6 +74,13 @@ const char *countdown_tier_name(int days);
 int  countdown_get_mode(const char *uid_hex);
 void countdown_set_mode(const char *uid_hex, int mode);
 
+// Print how the last tap was decided, and the pressure standing now.
+//
+// Choosing probabilistically makes "it didn't play" unfalsifiable without this:
+// a quiet device and a broken one look identical from the outside, which is
+// exactly the position a failed demo leaves you in.
+void countdown_why(void);
+
 // Clear a band's "already greeted today" mark so the next tap re-fires it.
 void countdown_reset_today(const char *uid_hex);
 

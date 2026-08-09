@@ -25,3 +25,17 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len);
 // multi-second show outlives it and a card still sitting on the reader would
 // fire again the instant the show ends (taps appearing to "queue up").
 void trigger_flush(void);
+
+// --- reader instrumentation (issue #51) ------------------------------------
+// A watch polls the reader at the normal cadence and reports *nothing* as a
+// tap, so no sound plays and what gets measured is the reader rather than the
+// show. Sampling happens inside trigger_poll(), i.e. on the main task, which is
+// the only task allowed to drive SPI - polling from the CLI wedges the bus.
+//
+// This exists because #51 was guessed at twice. The two numbers it answers:
+//   1. how often a card *resting* in the field is actually read, and
+//   2. how long the reader goes quiet when a card is genuinely lifted.
+// The gap between those two is the only safe threshold for "the card left".
+void trigger_watch_start(int seconds, const char *note);
+bool trigger_watch_active(void);
+void trigger_watch_report(void);      // safe from any task; touches no SPI

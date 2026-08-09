@@ -1,8 +1,22 @@
 # How the reader decides what to say
 
-Every tap plays a **cue** — the card's own sound. On top of that it may add **at
-most one spoken thing**: a countdown, or a cheeky line. This document is how it
-chooses.
+Every tap plays **exactly one thing**. By default that's the **cue** — the
+card's own sound — but a countdown or a cheeky line can *displace* it. This
+document is how it chooses.
+
+> ### The invariant: a tap always makes a sound
+>
+> Whatever the rolls say, **a scan is never silent.** Nothing below ever
+> subtracts — a winning candidate replaces the cue with something that also
+> speaks. A silent tap is indistinguishable from a dead reader, and someone
+> holding a card has no way to tell those apart.
+>
+> This had one real hole. A band enrolled to an id the device can't resolve — a
+> theme that never arrived, a clip retired out from under it — logged a warning
+> and played nothing, which told the console and not the person. It now falls
+> back to any cue it does have. **Wrong sound beats no sound: one is a puzzle,
+> the other is a fault.** Only a device with no cues installed at all stays
+> quiet, and it says so at error level.
 
 ---
 
@@ -92,10 +106,10 @@ all of this would fail exactly as before.
 The reverse is just as bad — cheeky pressure surviving a band change would aim
 "you again?" at four different people holding four different cards.
 
-**The per-band first-of-day bonus** closes the remaining gap. Joe taps at
-breakfast and hears the countdown, draining the global pressure. Charissa taps
-at lunch — she wasn't there, and her own untouched bonus still gives her a good
-chance on her first tap of the day.
+**The per-band first-of-day bonus** closes the remaining gap. One person taps
+at breakfast and hears the countdown, draining the global pressure. Someone
+else taps at lunch — they weren't there, and their own untouched bonus still
+gives them a good chance on their first tap of the day.
 
 ---
 
@@ -106,7 +120,22 @@ Rolled in this order; the first hit wins, and nothing else speaks:
 1. **forced** — milestones (below)
 2. **countdown** for the active occasion
 3. **cheeky**
-4. nothing — the cue plays alone, which is a perfectly good outcome
+4. no winner — **the cue plays**, which is the common case and a perfectly good
+   outcome
+
+### Why the winner displaces the cue instead of following it
+
+It used to append: cue first, countdown second. The reasoning was that the scan
+is the thing you chose and the countdown is an addition to it — and that held
+while countdowns were rare.
+
+The pressure model made them regular, and the pair stopped reading as one
+moment. Two unrelated statements stapled together, with no way to hear which
+one the tap had caused. Cheeky had always displaced the cue for a related
+reason — a joke about tapping the same card repeatedly shouldn't be preceded by
+the thing it's joking about — so the countdown simply joined it.
+
+**One tap, one thing.** Everything below is about which one.
 
 ---
 
@@ -132,8 +161,14 @@ predictable and nothing is completely off the table.
 This is the one place where chance overrides something the owner chose, which
 sits awkwardly beside the "Off is a hard rule" principle above. It is
 deliberately small enough to read as a surprise rather than a malfunction, and
-it is a stopgap: once a per-band chance exists (#16) this becomes that band's
-own setting, defaulting to 5%, and the inconsistency goes away.
+it is a stopgap. **#54** replaces it with a stated chance, at which point
+`always` means `100%`, the 5% becomes a default rather than a rule, and the
+inconsistency goes away.
+
+That is the last thing still chosen by a special case rather than by the
+mechanism — and #54 is deliberately scoped wider than a single percentage,
+because "which cue" has more shapes in it than "which one sound": a weighted
+pool per theme, or an ordered series. See the roadmap.
 
 ---
 

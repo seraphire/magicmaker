@@ -35,8 +35,6 @@ static const char *TAG = "countdown";
 #define CD_DAILY_WINDOW  31     // inside this many days, speak every day
 #define CD_WEEKLY_WINDOW 59     // out to here weekly, beyond it fortnightly
 
-// Repeat-tap jokes fire on this many consecutive taps of the SAME band.
-#define CHEEKY_AFTER 3
 
 // Sentinel in cd_rec_t.day meaning "play on the next tap regardless" - set by
 // the web page's "Again today". Real day numbers are days-since-1970, so any
@@ -367,16 +365,79 @@ int countdown_build(int days, char paths[][CD_PATH_MAX], int max, uint8_t *anim_
     return n;
 }
 
-// Should the countdown speak at all on a day this far out? (Taper mode.)
-// Inside the last month every day counts; further out it thins to weekly and
-// then fortnightly, but landmark numbers always get their moment.
-static bool is_speaking_day(int days)
+// --- pressure ---------------------------------------------------------------
+// Nothing is ever off the table. A candidate that DOESN'T play gets more likely
+// on the next tap; when it fires it drops back to its base and climbs again.
+//
+// This replaced three separate gates - a daily mark, a taper, and a cheeky
+// streak - after the countdown turned out to be undemonstrable 167 days out:
+// is_speaking_day() fell through to a fortnightly branch, 167 % 14 = 13, and
+// the next speaking day was thirteen away. A hard gate has no middle setting;
+// silent was silent all day and no amount of tapping could coax it.
+//
+// Reset-then-climb, deliberately NOT decay. If the countdown became less likely
+// after playing, somebody who wanted to hear it again would have no way to get
+// it - which is the frustration this exists to remove. See
+// docs/sound-selection.md.
+#define CD_STEP         20      // added per tap the countdown didn't play
+#define CD_CAP          85      // never certain, so it keeps some surprise
+#define CD_FIRST_TODAY  25      // this BAND hasn't heard it today
+#define CD_ALWAYS_BOOST 30      // the band's mode is "always"
+#define CHEEKY_STEP     25      // per consecutive tap of the SAME band
+#define CHEEKY_CAP      80
+
+// Countdown pressure is GLOBAL, not per band. The countdown is about the day,
+// not about which card is in your hand - and passing cards round a room changes
+// the band on every tap, so per-band pressure could never accumulate at all.
+// That is the demo failing the same way twice.
+static int32_t s_cd_pressure = 0;
+static long    s_pressure_day = -1;      // midnight resets it
+
+// Cheeky pressure IS per band: "you keep tapping THIS card" has no meaning once
+// you pick up a different one. Cleared in countdown_due when the band changes.
+static int32_t s_cheeky_pressure = 0;
+
+// Last decision, for `countdown why` - a probabilistic chooser that can't be
+// interrogated turns "it didn't play" into an unfalsifiable claim.
+static struct {
+    int  days, base, bonus, pressure, chance, roll;
+    bool forced, played, off;
+} s_why;
+
+// The taper's old job, without the cliff.
+static int cd_base(int days)
 {
-    if (days < 0)  return (-days) <= 7 || ((-days) % 7) == 0;  // after: first week, then weekly
-    if (days <= CD_DAILY_WINDOW) return true;                   // last month: every day
-    if (days == 100 || days == 50 || days == 200) return true;  // round-number landmarks
-    if (days <= CD_WEEKLY_WINDOW) return (days % 7) == 0;       // ~2 months out: weekly
-    return (days % 14) == 0;                                    // further: fortnightly
+    if (days <  0) return 25;      // inside a trailing window, counting up
+    if (days <= 7) return 90;
+    if (days <= CD_DAILY_WINDOW)  return 60;
+    if (days <= CD_WEEKLY_WINDOW) return 35;
+    return 15;
+}
+
+// Days that get exactly one chance to land, so they don't get one at all.
+static bool cd_forced(int days, int lead_days)
+{
+    if (days == 0 || days == 1) return true;          // today / tomorrow
+    if (days == 7 || days == 30) return true;         // the milestones
+    if (lead_days > 0 && days == lead_days) return true;  // first day in window
+    return false;
+}
+
+void countdown_why(void)
+{
+    printf("last tap:\n");
+    if (s_why.off) { printf("  countdown OFF for that band - a stated choice is not a probability\n"); return; }
+    printf("  %d day(s) out\n", s_why.days);
+    if (s_why.forced) {
+        printf("  FORCED to certainty (today/tomorrow/milestone/first day in window)\n");
+    } else {
+        printf("  base %d  + first-today %d  + pressure %d  ->  %d%%\n",
+               s_why.base, s_why.bonus, s_why.pressure, s_why.chance);
+        printf("  rolled %d -> %s\n", s_why.roll, s_why.played ? "PLAYED" : "no");
+    }
+    printf("now:\n");
+    printf("  countdown pressure %d (global, resets at midnight or when it fires)\n", (int)s_cd_pressure);
+    printf("  cheeky    pressure %d (this band, resets on a different band)\n", (int)s_cheeky_pressure);
 }
 
 // --- per-band state ---------------------------------------------------------
@@ -538,24 +599,13 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
 
     // Consecutive taps of the same band (RAM only - a reboot forgetting this is
     // fine, and arguably kinder). Tapping a different band resets the streak.
+    // A different band wipes the cheeky pressure - the joke is about THIS card,
+    // and a new one in your hand means its premise is gone. The countdown's
+    // pressure deliberately survives; see its declaration.
     static char s_last_key[12] = { 0 };
-    static int  s_streak = 0;
-    if (strcmp(key, s_last_key) == 0) s_streak++;
-    else { strncpy(s_last_key, key, sizeof(s_last_key) - 1); s_streak = 1; }
-
-    if (s_streak >= CHEEKY_AFTER) {
-        int n = 0;
-        if (put_random_slot(paths, &n, max, "cheeky", SLOT_CHEEKY)) {
-            // A pulse that follows the voice, not a choreographed show - these
-            // are one-liners for tapping the same band twice, and a full
-            // celebration makes an aside feel like an event.
-            if (anim_out) *anim_out = ANIM_PULSE;
-            ESP_LOGI(TAG, "band %s tapped %dx - cheeky: %s", key, s_streak, paths[0]);
-            s_streak = 0;      // start the count over, so the NEXT taps go back to
-                               // the band's own sound - otherwise every tap from
-                               // here on is cheeky and the card's sound is lost
-            return n;
-        }
+    if (strcmp(key, s_last_key) != 0) {
+        strncpy(s_last_key, key, sizeof(s_last_key) - 1);
+        s_cheeky_pressure = 0;
     }
 
     // Which occasion speaks is DERIVED from the calendar, every tap. Nothing
@@ -569,10 +619,8 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
     // working unchanged; for a seasonal one the occasion wins, because a
     // Christmas countdown speaking in the trip's voice is the bug this replaces.
     occasion_t o;
-    if (occ_get(occ, &o)) countdown_set_audio_set(o.id);
-
-    device_config_t cfg;
-    appcfg_load(&cfg);
+    int o_lead = 0;
+    if (occ_get(occ, &o)) { countdown_set_audio_set(o.id); o_lead = (int)o.lead_days; }
 
     long today; int days;
     if (!date_math(occ, &today, &days)) return 0;  // clock not set -> skip
@@ -594,24 +642,71 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
     // occasion is speaking: the button means "say something on the next tap",
     // and making the owner guess which occasion the device considers current
     // would defeat the point of the occasion being derived in the first place.
-    bool forced = (rec.day == CD_FORCE);
+    // Midnight clears the accumulated pressure, so a night's worth of "didn't
+    // play" doesn't make the first tap of the morning a certainty.
+    if (today != s_pressure_day) { s_pressure_day = today; s_cd_pressure = 0; }
 
-    if (!forced) {
-        if (mode == CD_OFF || (mode == CD_DAILY && rec_day(&rec, occ) == (int32_t)today)) {
-            ESP_LOGD(TAG, "band %s: %s", key,
-                     mode == CD_OFF ? "countdown off" : "already greeted today");
-            nvs_close(h);
-            return 0;
+    // --- roll for the countdown ---------------------------------------------
+    // The per-occasion day mark stopped being a gate in favour of this: it now
+    // says "this BAND hasn't heard it today", worth a nudge. One person draining
+    // the global pressure shouldn't silence the countdown for somebody who
+    // wasn't in the room.
+    bool first_today = (rec_day(&rec, occ) != (int32_t)today);
+    bool forced = (rec.day == CD_FORCE)          // the web page's "Again today"
+               || cd_forced(days, o_lead);
+
+    memset(&s_why, 0, sizeof(s_why));
+    s_why.days = days;
+    s_why.off  = (mode == CD_OFF);
+
+    bool play_cd = false;
+    if (mode == CD_OFF) {
+        // A stated preference is not a probability.
+        ESP_LOGD(TAG, "band %s: countdown off", key);
+    } else if (forced) {
+        play_cd = true;
+        s_why.forced = true;
+    } else {
+        int p = cd_base(days)
+              + (first_today ? CD_FIRST_TODAY : 0)
+              + (mode == CD_ALWAYS ? CD_ALWAYS_BOOST : 0)
+              + (int)s_cd_pressure;
+        if (p > CD_CAP) p = CD_CAP;
+
+        int roll = (int)(esp_random() % 100);
+        play_cd = (roll < p);
+
+        s_why.base     = cd_base(days);
+        s_why.bonus    = first_today ? CD_FIRST_TODAY : 0;
+        s_why.pressure = (int)s_cd_pressure;
+        s_why.chance   = p;
+        s_why.roll     = roll;
+    }
+    s_why.played = play_cd;
+
+    if (!play_cd) {
+        // Didn't fire - so it becomes likelier next tap. Then give cheeky its
+        // turn: it is second in priority precisely because the countdown is the
+        // thing somebody is usually after.
+        if (mode != CD_OFF) s_cd_pressure += CD_STEP;
+
+        int pc = (int)s_cheeky_pressure;
+        if (pc > CHEEKY_CAP) pc = CHEEKY_CAP;
+        if (pc > 0 && (int)(esp_random() % 100) < pc) {
+            int n = 0;
+            if (put_random_slot(paths, &n, max, "cheeky", SLOT_CHEEKY)) {
+                // A pulse that follows the voice, not a choreographed show -
+                // these are one-liners, and a full celebration oversells them.
+                if (anim_out) *anim_out = ANIM_PULSE;
+                ESP_LOGI(TAG, "band %s: cheeky at %d%% - %s", key, pc, paths[0]);
+                s_cheeky_pressure = 0;
+                nvs_close(h);
+                return n;
+            }
         }
-        // Taper: months out, "six months to go" barely changes day to day, so
-        // speak it less often and let the band's own sound play instead. Inside
-        // the last month every day counts, so it goes daily. Landmarks always
-        // speak.
-        if (cfg.countdown_taper && mode == CD_DAILY && !is_speaking_day(days)) {
-            ESP_LOGD(TAG, "band %s: taper - %d days out isn't a speaking day", key, days);
-            nvs_close(h);
-            return 0;
-        }
+        s_cheeky_pressure += CHEEKY_STEP;
+        nvs_close(h);
+        return 0;                     // the cue plays alone - a fine outcome
     }
 
     // Seed the "don't repeat" slots from this band's own record, so the phrase
@@ -626,6 +721,7 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
                                  // is forced and the daily gate never returns
     rec_set_day(&rec, occ, (int32_t)today);
     rec.idx = seen_store();      // rides along on a write that was happening anyway
+    s_cd_pressure = 0;           // it fired: back to base, and climb again from there
     nvs_set_blob(h, key, &rec, sizeof(rec));
     nvs_commit(h);
     nvs_close(h);
