@@ -94,6 +94,38 @@ A hash mismatch means every device refuses the update. Cheaper to find here.
 
 ---
 
+## C. A change that MOVES media (the layout migration)
+
+Firmware and audio ship by different paths and arrive independently. That is
+fine until a release changes *where* clips live — then the two halves have to
+agree, and the obvious order is the wrong one.
+
+**Pack first = every device goes silent.** Old firmware looks for `chime.mp3`
+at the root; the new pack has `cues/chime.mp3`, and sync removes what the
+manifest doesn't list. A tap then plays nothing, which is the one outcome the
+whole sound-selection design exists to prevent — on a device in somebody
+else's house.
+
+The order, and none of it is optional:
+
+1. **Firmware first, reading BOTH layouts.** New path, then old, for every
+   lookup. This release must work perfectly against the *old* pack, because
+   for a while that is all it has.
+2. **Then the pack, with `requires_fw` set to that version.** A device still
+   on older firmware defers the pack rather than half-applying it
+   (`assets.c`), and says so out loud (#49) instead of failing into a log.
+3. **Drop the fallback a release or two later**, once the field has moved.
+   Not in the same release — that is just the pack-first failure with extra
+   steps.
+
+**Bands are unaffected**, and that is not luck: they store cue *ids*, never
+paths (#17). The migration moves files, not enrollments, so nobody re-taps
+twelve cards.
+
+Verify before step 2: flash the new firmware, then run `sync-media` against
+the **old** pack and tap every enrolled band. Silence there is the whole bug,
+found on the bench instead of in a living room.
+
 ## Audio: two corpora, and only one may be published
 
 The device carries two kinds of audio and they have different origins. Nothing
@@ -103,7 +135,18 @@ section, which is why it's written down.
 | | what it is | may it be published? |
 |---|---|---|
 | **Made** | ElevenLabs output on a paid plan — the Walt/Imagineer voice, the caretaker, Santa. Countdown bank, `Program/` prompts. | **Yes**, subject to plan terms |
-| **Sampled** | Disney attraction audio. Your twelve cues *and* the six inherited from the Adafruit project. | **No** |
+| **Sampled** | Disney attraction audio. The cue set *and* the six inherited from the Adafruit project. | **No** |
+
+> **The axis is where the *content* came from, not who pressed record.** Some of
+> the cues were captured personally — played back and re-recorded through
+> analogue, so they are new files that nobody else has. That makes them *ours
+> as recordings* and leaves them **sampled**: re-performing or re-capturing
+> someone else's work produces a derivative, not a clearance. A fresh waveform
+> is not a fresh provenance.
+>
+> Worth stating plainly because the honest instinct — "but I made this file
+> myself" — points the wrong way, and it will be the first thing anyone
+> revisiting this thinks.
 
 Personal use is not the question and never has been. This applies at the word
 **public**: a release pack, the public mirror, anything with a URL somebody

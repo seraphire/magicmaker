@@ -7,6 +7,35 @@ are stable — don't renumber, just strike through.
 > **session**, so it would have evaporated at the end of the conversation that
 > produced it. Backlogs belong in the repo.
 
+## What makes it magical: new content keeps arriving
+
+A tap-point that plays eight fixed sounds is a toy you understand in a
+minute. What makes this one hold up is that **it isn't finished** — it says
+something different in October, counts down to something you told it about,
+and occasionally surprises you with a line you'd forgotten.
+
+Worth stating outright because it is the *why* behind decisions that were each
+argued locally, and it is what a future reader would otherwise undo:
+
+| decision | what it really bought |
+|---|---|
+| **Bands store ids, not paths** (#17) | content can change underneath a card without un-enrolling anyone |
+| **Every id is a pool** (#56) | a second take is additive — no code, no config, just a file |
+| **Pressure, not gates** (#50) | nothing is ever off the table, and tapping reveals more |
+| **Rendition vs substitution** (#57) | the same card wears a new costume without losing what it is |
+| **A guaranteed floor** (#57) | new content can arrive *incomplete* and still be safe to install |
+| **Collections and subscriptions** (#61) | new content arrives without anyone doing anything |
+| **The waiting sparkle** (#59) | the device can *say* there's something new, so it isn't missed |
+
+Each of those is the same requirement: **it must be safe for content to arrive
+that the firmware has never seen.** That is the test to apply to anything on
+this page — a feature that makes the device better today but makes new content
+riskier to add is the wrong trade, and a feature that makes arriving content
+safer is worth more than it looks.
+
+The corollary, which is why #61 spends so long on guardrails: the pipe that
+delivers delight is the same pipe that delivers everything else.
+
 ---
 
 ## Before the gift leaves
@@ -384,6 +413,709 @@ future sync or the switch isn't worth having.
   order to do it in.
 
   **Absorbs #14 and #16.**
+## v2 — the work list
+
+Everything from #54 to #59 is one project wearing six numbers. This is the
+order to do it in and why; the entries themselves stay below.
+
+**The gate that sets the pace:** the theming app is being written *now*,
+against decisions not yet frozen. Anything it writes to disk — `set.json`,
+folder layout, whether an id is a pool — is rework the day it changes. So the
+format decisions come first even though the interesting features are later.
+
+**The safety net:** #44's export/import already exists, so a change to stored
+data no longer means un-enrolling anybody. That is what makes it safe to do any
+of this after the gift is handed over.
+
+### Wave 0 — freeze the formats (small, unblocks the app)
+
+- **#56 numbers become pools** — the last place "every id is a pool" isn't
+  true. One line. Do it before the app special-cases numbers and unlearns it.
+- **`chime` to core, with a default animation** — and on a never-remove list,
+  or a pack can delete the floor (#57). Small, and everything else assumes it.
+- **A "no sounds installed" prompt** — core-only, says what to do.
+- **Freeze `set.json` v1** — `id`, `label`, `icon`, `strict`, `countdown`,
+  `default`, `hide`, `anim`. Publish it as the schema the app writes. Adding
+  keys later is free; changing the meaning of one is not.
+
+### Wave 1 — the layout move
+
+- **`cues/`, `sets/<id>/`, flattened shared `cd/`, `packs/classic/`** — paths
+  change on disk *and* in packs, so it wants doing in one pass while nothing
+  else is in flight. Bands are unaffected: they store ids, not paths (#17).
+- **#58 the sample-rate knob** — do it here, while the tooling is already open.
+
+### Wave 2 — occasions grow up
+
+- **`trail_days`** — Christmas has to survive to New Year, and the count going
+  negative is what `after-*` / `tail-since` are for.
+- **`OCC_F_USER_OFF`** — turn a pushed event off and have it stay off.
+- **#35 remainder** — the occasions web UI; slots 1–15 are console-only today.
+- **#62 timezone as a setting** — every day boundary in the product depends on
+  it, and it is a compile-time constant today.
+- **#63 survive losing the clock** — see below; a silent countdown with no
+  explanation is the failure this design exists to prevent.
+- **Per-occasion pressure (#59)** — `s_cd_pressure` is one global int. Needed
+  before two countdowns can be live at once, and it fixes a bug nobody has hit
+  yet: today a Halloween countdown firing would drain the *trip's* pressure,
+  making October the month the trip goes quiet.
+
+### Wave 3 — the theme system proper
+
+- **Three-state band binding (#59)** — recording / id / nothing.
+- **The cue-id registry (#57)** — settle the vocabulary once the caretaker
+  exists and the overlap can be read off two real packs instead of guessed
+  from one.
+- **#54 pools, weights, series** — per-band chance, theme-weighted pools, and
+  ordered series with non-advancing interruptions. The last one needs
+  persistent progress, so design it before the stateless version ships.
+
+### Wave 4 — the part people will actually notice
+
+- **The waiting-magic sparkle (#59)** — deliberately last. It's the payoff, it
+  depends on the forced list being right across several occasions, and it is
+  the one item that breaks nothing by being late.
+
+### Gaps found by asking "what else is missing?"
+
+- **#66 A setup wizard for the first connection.** The device already forces a
+  browser to the config page before it can join a network, so the ordering is
+  free — that page is the one moment every owner is guaranteed to visit.
+  Sequence: **timezone** (read from the browser, #62 — do it before the clock
+  matters, not after), **Wi-Fi**, then the content questions the device can't
+  guess: who lives here, when are their birthdays, which packs to start with.
+  Birthdays are the case that justifies it — a list of names and dates is
+  tedious in a settings page and natural in a wizard, and it turns an empty
+  calendar into a device that already knows something about the family on day
+  one.
+  **Enrol the cards in the wizard too.** Someone unboxing this has the cards
+  in their hand and the page open — the one moment when "tap a card, pick its
+  sound, next" is easy. Today enrolment means holding a button on the device
+  to enter program mode, which is a thing you have to be *told*, and the
+  telling is a card in a box that gets lost.
+  The hook exists: `bands_note_scan()` already records taps for the web page,
+  and `/api/scan` already reports them. So the page can say *"tap a card
+  now"*, watch for a UID it hasn't seen, and offer the cue list — a guided
+  loop over as many cards as they have. It is also the natural place to
+  explain what a card even is, and later where the three-state binding (#59)
+  gets chosen without anyone reading a manual.
+  Worth deciding for the gift: enrol the cards **before** wrapping, or leave
+  them blank so they do it themselves? Blank plus a good wizard is more fun
+  and more fragile; pre-assigned works out of the box and skips the moment.
+  Probably: pre-assign a few, leave the rest blank.
+
+  Depends on #61 for "pull down a list of possible packs"; the local half
+  (timezone, Wi-Fi, names, dates, cards) needs none of that and is worth doing
+  first.
+
+- **#67 Demo use and household use pull the pressure model in opposite
+  directions.** Observed at 163 days out: the countdown fired on nearly every
+  tap while demonstrating, when what was wanted was the *cues*.
+  Not a bug, and the arithmetic explains it exactly. Two things compound under
+  demo conditions:
+  1. **The first-of-day bonus is per band**, so cycling twelve cards makes
+     every tap a first tap — `base 15 + 25 = 40%` as the floor rather than 15%.
+  2. **Countdown pressure is global and survives a band change** — correct, so
+     passing cards round a room still accumulates, but it means fast cycling
+     climbs to the 85% cap without ever resetting.
+  A household tapping a few times a day sees something completely different.
+  **Don't expose `base`/`step`/`cap`.** Three interacting numbers per
+  candidate are hard to reason about even for us, and a knob nobody can
+  predict is worse than no knob. Two better shapes:
+  - **a chattiness setting** — *quiet / normal / chatty*, mapping to preset
+    triples. One control, obvious direction.
+  - **a temporary suppress** — "quiet the countdown for an hour", from the page
+    or the console. Smaller, and it is the actual problem: sometimes you want
+    to demonstrate the sounds. Also what a household wants on the day they
+    have heard it enough.
+  The second is the one to build; the first is the general answer if it is
+  still wanted afterwards.
+
+  *Parked: a proper **demo mode** — something that makes the device show off
+  deliberately rather than statistically, so a demonstration isn't at the
+  mercy of a dice roll in either direction. Left vague on purpose; the hourly
+  suppress may turn out to be enough, and if it isn't, what "demo mode" should
+  actually do will be obvious after using the suppress a few times.*
+
+- **#63 The clock can be lost, and nothing says so.** The ESP32 has no
+  battery-backed RTC, so time comes from NTP at every boot. Pull the plug and
+  move it to a room with no Wi-Fi — or let the household change its router
+  password — and the device **never learns the date again**.
+  `countdown_due()` opens with `if (!ntp_localtime(&now)) return false;`, so
+  the countdown simply stops. No error, no clip, no notice: taps still play
+  cues, so it looks *fine*. The one feature the gift is built around quietly
+  disappears, and the symptom points nowhere.
+  Three parts, cheapest first: **persist the last known time to NVS**
+  periodically so a reboot starts from a plausible date rather than 1970;
+  **say so out loud** — `needhelp` already exists for exactly this shape of
+  problem, and "I've lost track of what day it is" is a sentence a person can
+  act on; and **show it on the page**. A device that can't count should be
+  loud about why, not silent.
+  Note the honest limit: a resumed clock is an *estimate* — the device knows
+  how long it ran, not how long it was unplugged. Fine for "how many days to
+  the trip"; not fine for pretending it is authoritative. It should re-sync at
+  the first opportunity and prefer NTP whenever it can get it.
+
+- **#64 No quiet hours.** A tap-point in a child's bedroom will get tapped at
+  3am, and it answers at full volume. Wants a nightly window where a tap
+  either stays silent or drops to a whisper — and, since we now know every
+  boundary is a day boundary, it depends on **#62** being right first.
+  Worth deciding whether quiet means *silent* or *quieter*. Silent violates
+  "a tap always makes a sound"; a dim glow and no audio is probably the honest
+  version, since the light still answers.
+
+- **#65 The day after the trip.** The gift counts down to 20 January 2027 and
+  then they *come home*. `trail_days` gives the mechanism and `after-*` /
+  `tail-since` give the words, but nothing decides what slot 0 *becomes* once
+  its date has passed. Left alone it is a countdown to a date in the past —
+  which is worse than nothing, because it reads as broken rather than
+  finished.
+  Options worth weighing: it rolls to "days since", it goes quiet and the
+  device becomes a cue player, or the page invites them to set the next trip.
+  **This one is about the gift, not about v2**, and it arrives on a known
+  date — which makes it the rare deadline that can be prepared for calmly.
+
+- **#68 A pack download makes the device sluggish, at the worst moment.**
+  Observed after a reboot that triggered a 16-file pull: animations dragged and
+  responses were slow for the duration. It kept working correctly throughout —
+  this is about feel, not correctness.
+
+  **The interlock already exists and is only half-wired.** `app_moment_busy()`
+  is honoured by `cli.c:455` — *"don't start TLS mid-show"*, and it waits — but
+  the housekeeping path in `main.c` that runs the startup and periodic sync
+  never checks it. So a sync runs straight through a tap.
+
+  Two plausible causes for the drag, and **worth measuring rather than
+  guessing** (see #51 for why that lesson was expensive):
+  - the network task outranks the animation loop, which runs at priority 1 —
+    already noted in a comment in `main.c`
+  - LittleFS writes trigger SPI flash operations that briefly disable the
+    instruction cache, stalling code executing from flash. That matches the
+    symptom — everything slightly weird, nothing broken.
+
+  **The fix is timing, not speed.** A slow download does not matter; landing in
+  the first thirty seconds after someone plugs the device in does, because that
+  is exactly when they are showing it to somebody. Both changes reuse patterns
+  that already exist:
+  - make the sync respect `app_moment_busy()` the way the CLI does
+  - delay the startup sync, or hold it until after the first moment completes
+
+  Low priority: it is rare (only when there is something to download) and
+  self-resolving. But it is *first-impression* rare, which is the expensive
+  kind.
+
+### Prerequisite: the device must know its timezone
+
+**#62 Timezone is a compile-time constant.** `config.h` has
+`NTP_TZ "EST5EDT,M3.2.0,M11.1.0"` — US Eastern, baked into the binary. Correct
+for this device and wrong for every other one, and unchangeable without a
+rebuild.
+
+**NTP carries no timezone.** It serves UTC and nothing else, by design, so the
+device cannot learn its zone from the time. It has to be told.
+
+This matters more here than on most devices, because **every day boundary
+drives the product**: pressure resets at midnight, the first-of-day bonus, the
+forced *today* / *tomorrow* clips, and the sparkle appearing at midnight (#59).
+Being wrong by five hours means *"Today's the day!"* fires the evening before,
+or on the actual day never fires at all — the one moment a countdown exists to
+get right.
+
+**The browser can supply the time as well as the zone**, and that turns out to
+matter more than the timezone did. `Date.now()` is UTC epoch; the phone is
+already posting to the device; it is the same trip.
+
+What it buys, beyond convenience:
+
+- **The device works with no internet, ever.** A house with no Wi-Fi, or a
+  device kept off the network on purpose, still counts down correctly as long
+  as somebody opens the page occasionally. NTP stops being a requirement and
+  becomes an optimisation.
+- **AP-only demonstrations work.** Device as its own access point, a phone
+  connected to it, no upstream — which is the maker-group case and today has
+  no clock at all.
+- **It covers half of #63.** A device that has lost its clock can be handed one
+  by anybody who opens the page.
+
+Rules, because this is a client asserting a fact:
+
+- **Record the source.** `browser` vs `ntp`, shown on the page. "Clock set from
+  your phone" and "synced" are different confidences and the owner should see
+  which they have.
+- **NTP wins when available.** Browser time fills a *missing* clock or answers
+  an explicit "set the time from this device" button. It never silently
+  overwrites a synced clock.
+- **Sanity-bound it** — reject anything outside a plausible window (say
+  2025–2100). A wrong-by-decades clock is worse than none, because the
+  countdown then confidently says something absurd.
+- **Watch the day boundary.** Moving the clock backwards could re-arm
+  first-of-day bonuses and forced clips. Harmless on your own device, worth
+  not being surprised by.
+
+**Ask the browser for the zone too.** `Intl.DateTimeFormat().resolvedOptions().timeZone`
+gives the IANA name.
+The page maps it to a POSIX TZ string from a small built-in table and posts
+that. No geolocation service, no third party, no privacy cost — the device
+learns nothing except what it needs. Plus a manual dropdown, because someone
+setting it up remotely for a relative is a real case.
+
+**Store the rules, not an offset.** A POSIX TZ string
+(`EST5EDT,M3.2.0,M11.1.0`) encodes the DST transitions, so the device stays
+right forever with no network. An offset would be correct until the first DST
+change and then silently wrong for months — worse than being wrong now,
+because nothing announces it. `localtime_r` consults the rules on every call,
+so a transition needs no wake-up and no special handling.
+
+Also: it belongs in the **export** (#44) — it is owner intent, not cached
+content. And the POSIX rules can go stale if a country changes its DST law, so
+it stays an editable setting rather than a derived value.
+
+**Not a blocker for the gift** — this device is in the right zone by accident
+of the constant. It is a hard blocker for the *second* device, which makes it a
+prerequisite for anything public.
+
+### Prerequisite: a bench target
+
+**#60 A bare-board build — ESP32, a speaker and a button.** Once the gift is
+delivered, the only unit with the real hardware is in somebody else's house.
+Everything in v2 touches sound selection, and validating it by OTA-ing the
+gift is not a plan.
+
+Mostly free already: `TRIGGER_USE_RC522 0` falls back to the debounced button
+path (the original stopgap, still maintained), `rc522_init` failure already
+logs and carries on, and LED output to a pin with nothing attached is
+harmless. So the work is confirming that rather than building it, then writing
+down the wiring and the flash command.
+
+Worth having as its own profile rather than an edit-config.h-and-remember:
+
+- a named sdkconfig / `BOARD_BENCH` block, so the bench build can't drift
+- the button standing in for a tap — one press, one "scan", which is enough
+  for pressure, displacement, countdowns and the sparkle
+- **the same OTA path as a real device**, so the release mechanism gets
+  rehearsed on hardware that doesn't matter before it runs on hardware that
+  does
+
+The migration in Wave 1 is the case in point: "firmware reads both layouts,
+then the pack moves" (see SHIPPING **C**) needs a device you can point at an
+*old* pack on purpose. That is not a thing to try on the gift.
+
+### Beyond v2
+
+- **#61 Two pack sources, then a registry** — the eventual shape: a public
+  source anyone can pull from, and a private one for personal content, with
+  packs published by other people.
+
+  **Two URLs is the near-term piece.** The device holds one `assets-url`
+  today. Two sources means each must own a *namespace* and manage only its own
+  files — sync currently removes anything the manifest doesn't list, so two
+  sources naively combined means **source A deletes source B's audio on every
+  sync**, alternately, forever. Whoever builds this: namespaced removal is the
+  requirement, not a refinement.
+
+  Also worth settling then: which source wins when both offer the same cue id,
+  and whether a private pack may re-render a public theme's clips (it should —
+  that's #57's rendition rule with a different owner).
+
+  **A registry — "Docker Hub for theme packs".** Signing is the part that
+  already half-exists: manifests are ECDSA-signed, but against *one* key that
+  is ours. Multiple publishers means either a curated index we sign, or
+  per-publisher keys with trust-on-first-use. The curated version is far less
+  work and far more defensible for a children's product; the open version is
+  the one that makes the registry interesting. That tension is the actual
+  design question, and it should be answered before any of it is built.
+
+  Practical: the index needs **size** per pack (the partition is 9.9 MB, so
+  "install this" can fail for boring reasons) and `requires_fw`, which already
+  exists and already defers gracefully.
+
+  ### Age rating, honestly
+
+  Worth having, and worth being precise about what it is: **a rating is
+  metadata the pack author supplies about their own pack.** It filters honest
+  content. It stops nothing that is trying not to be stopped, and a design
+  that treats it as a safety boundary is worse than no design, because it
+  invites trusting it.
+
+  The real boundary is **the source**. A device only fetches from URLs its
+  owner added, and adding one needs local access to `magicmaker.local` — an
+  adult, in the house, on purpose. That is the control that actually holds, so
+  the rating should be presented as *"this pack says it is for all ages"*,
+  never as *"this device is safe"*.
+
+  Which implies, if a registry ever exists:
+
+  - **Curated by default.** For a device aimed at children, an index whose
+    contents we vet is the honest product; an open one needs moderation, and
+    moderation is a commitment, not a feature.
+  - **A device-level ceiling** an adult sets once, that a pack cannot raise —
+    the setting lives on the device, not in the pack.
+  - **Nothing installs itself.** New *versions* of installed packs arrive
+    automatically; new *packs* never do. The gap between those two is where
+    every unpleasant surprise lives.
+
+  ### The model: three nouns
+
+  | | what it is | installed? |
+  |---|---|---|
+  | **theme** | one character's worth of content — `cd/`, `cues/`, `Program/`, `set.json`. May have no countdown, may have no cues. | yes, individually |
+  | **collection** | one publisher's ongoing series. A manifest of themes; adding next year's Halloween is one line. | subscribed to |
+  | **registry** | an index of both, from many publishers | browsed |
+
+  A theme is the unit that installs. A collection is a *subscription* to
+  future themes. The registry is where you find either. Nothing forces a theme
+  to arrive via a collection — "I want that one Halloween theme and nothing
+  else from them" has to work.
+
+  ### The calendar is a first-class object, and it is shareable
+
+  Countdowns are **device-wide**, not per band, so "when is Halloween and who
+  plays it" is one document rather than a property of anything else. Naming it
+  matters, because it splits the work by skill:
+
+  | | answers | authored by |
+  |---|---|---|
+  | **theme** | what it sounds like | someone who makes audio |
+  | **calendar** | when it applies, and **which theme serves it** | someone who knows the dates |
+  | **binding** | what this card does regardless | the owner |
+
+  A creator making a caretaker voice should not have to know your dates. A
+  calendar author should not have to record anything. Today those are the same
+  object, and that is what makes "Bob Smith's Halloween 2 this year, John
+  Barrel's Christmas 17" impossible to express.
+
+  A calendar entry is therefore: **a date rule** (fixed or annual, `lead_days`,
+  `trail_days`) **plus a theme reference** (`publisher/theme`, pinned to a
+  version or tracking latest). Subscribing to a vendor's calendar means they
+  choose both; the owner may override any entry without unsubscribing.
+
+  > **The device already has this shape.** `occasion_t` is the calendar, and
+  > `OCC_F_MANAGED` already exists so a pushed schedule cannot stomp what the
+  > owner added — with `OCC_F_USER_OFF` planned for turning a pushed entry off
+  > and having it stay off. A published calendar is that mechanism pointed at
+  > a document instead of a hypothetical. The delta is: **a theme reference
+  > per entry**, plus the id-length work above.
+  >
+  > Which also means the calendar is what #44's export carries, and the reason
+  > it must: a calendar is the part that is genuinely *yours*, assembled from
+  > other people's content.
+
+  ### Two calendars, merged at read time
+
+  Not one table with a managed flag — **two documents**:
+
+  | | what it is | on a bad push |
+  |---|---|---|
+  | **subscription calendar** | cache. Fetched, replaced **wholesale**, never merged in place. | re-download |
+  | **user calendar** | data. Local, never touched by sync. Years of accumulated choices. | *nothing* — sync cannot reach it |
+
+  The **effective** calendar is computed when needed, user winning. This is the
+  third time the project has landed on the same rule — alongside "the fallback
+  is a play-time decision, never a stored one" and "pins beat the manifest":
+  **a remote push must never be able to corrupt local data**, and the way to
+  guarantee that is to never let the two share a table. An in-place merge is
+  one bug away from eating entries somebody spent years assembling; wholesale
+  replacement of a cache cannot.
+
+  *(This supersedes an earlier "one calendar with flags" note here. Its whole
+  justification was avoiding merge conflicts in stored data — which stops
+  existing once the merge happens at read time.)*
+
+  **What actually conflicts is narrower than it looks:**
+
+  - **Same date, different entries — not a conflict.** Two countdowns due on
+    one day is already solved: independent pressure, highest speaks first
+    (#59). A vendor's Halloween and your own anniversary can share a week.
+  - **Same occasion id — an override.** The user entry shadows the
+    subscription's, which is how "their Halloween, my theme choice" works
+    without unsubscribing.
+  - **"I don't want theirs at all"** — a user entry that *suppresses*. That is
+    `OCC_F_USER_OFF` (task #1) relocated: a suppression is a user-calendar
+    entry, so it survives every push by construction rather than by a flag
+    surviving a merge.
+
+  Several subscriptions become tractable too, since read-only inputs don't
+  fight: user beats all, and among vendors pick a deterministic order
+  (subscribe order, or explicit priority). Worth showing shadowed entries on
+  the page — *"Bob's calendar also has Halloween; yours wins"* — because
+  silent shadowing is how someone concludes a subscription is broken.
+
+  A calendar entry naming an uninstalled theme is what *drives* installation:
+  the device fetches it ahead of the window (non-resident seasonal packs,
+  below), subject to the age ceiling and the storage budget. That is the whole
+  subscription loop, and it falls out of the model rather than being bolted on.
+
+  ### Mixing publishers is the case that shapes everything
+
+  Nightmare Before Christmas from one publisher, SpongeBob from another,
+  Pee-wee from a third — all installed at once, on one device. Two
+  consequences:
+
+  **1. Theme ids must be namespaced.** Two publishers will both ship
+  `halloween`. Docker's `publisher/name` is the right shape, and identity has
+  to key off the **publishing key**, not the name or the URL (#61 above) — the
+  name is a label, the key is who.
+
+  > **This is blocked by two constants today.** `OCC_ID_LEN` is **16** and its
+  > comment says it is *"also the audio-set directory name"*, so a theme id
+  > cannot exceed 16 characters and `spookyco/nightmare` is 18. `CD_PATH_MAX`
+  > is **64**, and `/spiffs/sets/spookyco/nightmare/cd/tail-3.mp3` is 45 —
+  > fine, but the headroom is smaller than it looks once publisher and theme
+  > names are user-chosen. Both need raising, and the on-disk layout wants
+  > `sets/<publisher>/<theme>/` before any of this is real.
+
+  **2. Occasion → theme must become a mapping the owner sets, not a name
+  match.** Today the active theme is derived from the occasion id
+  (`countdown_set_audio_set(o.id)`), so occasion `hallow` implies theme
+  `hallow`. With three publishers shipping a Halloween theme, that stops
+  meaning anything: the owner has to say *which* theme serves Halloween this
+  year, and be able to change it next year without touching the occasion.
+
+  This is the structural change the registry actually requires, and it is
+  worth doing early because it is small now and invasive later. It also gives
+  something people will want anyway: **swap the character, keep the date.**
+  The same Halloween occasion, a different voice each year.
+
+  ### What may collide, and what mustn't
+
+  - **Cue ids may collide, and should** — that is the whole point of the
+    registry (#57). Two publishers both offering `greet` is interchange
+    working, not a conflict.
+  - **Theme ids must not** — hence the namespace.
+  - **A band bound to a recording needs the qualified form**
+    (`publisher/theme:cue`), because "that exact clip" is meaningless
+    otherwise. A band bound to an *id* stays unqualified — it is asking for
+    whatever the active theme calls `greet`, which is the point of that
+    binding (#59).
+
+  Trust stays per publisher: installing from one grants nothing to another,
+  and a subscription is to *one* key.
+
+  ### Collections: subscribing to a pack maker
+
+  The registry should hold **both** a single theme and a *collection* — one
+  publisher's ongoing series, so a pack maker can ship next year's Halloween
+  and subscribers get it.
+
+  **The mechanism already exists.** `pack.json` carries an `include` list and
+  `assets.c` already fetches sub-packs (the live pack includes
+  `sets/trip.json`). A collection is a manifest whose includes are member
+  themes; publishing a new seasonal theme is **one line in the vendor's
+  manifest**. The subscription is the URL. Nothing new is needed to make it
+  work — which means the design effort goes entirely into the guardrails.
+
+  **It knowingly breaks "new packs never install themselves."** A subscription
+  *is* consent-in-advance to future content from one publisher. That is a fine
+  thing to offer and a bad thing to arrive at by accident, so:
+
+  - **Subscribing is the consent**, and it is a deliberate local act by an
+    adult — the same boundary as adding any source. What it grants must be
+    stated plainly at that moment: *"this publisher can add new themes to this
+    device."*
+  - **Publisher identity has to be cryptographic**, not a URL. Subscribing
+    means trusting future content that does not exist yet, so it must be the
+    same signing key, or the subscription means nothing the day the domain
+    changes hands.
+  - **The device-level age ceiling still applies**, and a subscription cannot
+    raise it. A collection that adds something above the ceiling gets that
+    member skipped, not the subscription cancelled.
+  - **`include` growth is unbounded** — a vendor with six years of seasons is
+    a manifest a device can't hold.
+
+  ### Seasonal packs shouldn't be resident
+
+  Which is the neat part: a seasonal theme has a *window* (#59), so it does not
+  need to be on the device in June. Install ahead of the window, remove after
+  it. That makes a subscription genuinely useful on a 9.9 MB partition — the
+  device stays small and is always timely, rather than accumulating until it
+  is full.
+
+  Needs a storage budget, an eviction policy, and a lead time long enough that
+  a device offline for a fortnight still has Halloween by Halloween.
+
+  ### Pinning: the binding is the pin
+
+  Eviction must never break a card. The protected set is **derived from what
+  is bound**, not from a separate "keep this" setting — a second source of
+  truth can disagree with the first, and then someone has to understand
+  eviction to be safe from it.
+
+  Protected = the union of:
+
+  - every **recording** a band is bound to (#59) — one clip, pinned
+  - the **`cues/`** of every theme a band is bound to
+  - the **active cue pack** — the "we're Nightmare Before Christmas people"
+    case, kept without any band needing to point at it
+  - the core floor — `chime` and `Program/`, never evictable anyway (#57)
+
+  **A pinned theme keeps its cues, not its countdown bank.** That is the whole
+  trick: `cd/` is 26+ clips and `cues/` is a handful, so out of season you keep
+  the small half a card can ask for and drop the large half nothing will. A
+  theme can stay usable all year for almost no space, while its countdown
+  sleeps until its window opens.
+
+  > **Pinned content is exempt from manifest-driven removal.** Sync deletes
+  > what the manifest no longer lists — so today, a **vendor retiring a theme
+  > silently breaks a card that was bound to it.** The device is doing as it's
+  > told and the owner did nothing wrong. Pinning has to override removal, not
+  > just eviction: a pinned clip stays until the *owner* unbinds it, whatever
+  > the publisher does afterwards.
+  >
+  > This is the same lesson as "the fallback is a play-time decision, never a
+  > stored one" (#57), arriving from the other end: **the device must never
+  > destroy something the owner chose, on someone else's say-so.**
+
+  **Don't copy pins into a `pinned/` folder.** Considered and rejected: it
+  duplicates bytes on a 9.9 MB partition, creates two copies that can drift,
+  and buys nothing — the file is already local. (A folder of *links* would be
+  ideal, but LittleFS has no hard links, so it is a real copy or nothing.)
+
+  Its one real virtue is worth keeping though: it made eviction trivially
+  safe. "Delete nothing outside `pinned/`" is hard to get wrong, whereas
+  check-at-removal is only as good as every removal path remembering to check
+  — and removal happens in more places than it looks: manifest sync (the
+  retired-vendor case), seasonal eviction, switching packs, factory reset.
+  Miss it in one and a pin dies quietly, months later, on someone else's
+  device.
+
+  So: **one chokepoint.** Every media deletion goes through a single function
+  that consults the pin set, and nothing else calls `unlink` on media. Same
+  guarantee as the folder, no duplication.
+
+  Surveyed: nine destructive fs calls today, and **only two are media
+  deletion.** Five are unlinking a temp file we just wrote (never pinned,
+  never media — gating those is noise), two are `rename(tmp,dst)`, an atomic
+  *replace* rather than a removal. The chokepoint is:
+
+  - **`assets.c:366`** — manifest-driven removal, the retired-vendor path
+  - **`portal.c:1121`** — the owner deleting from the web page
+
+  And they must behave **differently**, which is the pin rule in code:
+
+  ```c
+  media_delete(path, MEDIA_DEL_SYNC)    // refuses pinned - the publisher doesn't get to
+  media_delete(path, MEDIA_DEL_OWNER)   // allowed, but reports what it breaks
+  ```
+
+  **A pin is not a lock against its own owner**, only against everyone else.
+  Deleting a cue two bands are assigned to should say so, then do it.
+
+  Keep reads and temp files direct. A wrapper covering everything is one
+  people route around; a wrapper covering exactly the dangerous thing is one
+  they keep. Two cheap guarantees inside it: refuse any path outside the media
+  roots, and make `unlink(` outside the module a review grep — that is what
+  stops the invariant eroding when a tenth call site is added by someone who
+  never read this page.
+
+  Two more to settle when building it:
+
+  - **Unbinding shouldn't evict immediately.** Re-assigning cards would churn
+    downloads. A grace period, or eviction only when space is actually needed.
+  - **Everything pinned and no room left is a real state**, and it must fail
+    *visibly* — the new season doesn't install, the page says why, and it says
+    which pins are holding the space. Silently evicting a pin, or silently
+    skipping the install, are both worse than saying so.
+
+### Not in v2
+
+Card artwork (#45), pushed schedules (#47), slot 0 becoming a real record
+(#48). All fine where they are.
+
+---
+
+- **#59 v2: several themes at once, and a light that promises something** —
+  the shape the theme system is heading for, agreed in conversation. Builds on
+  #57; nothing here is built.
+
+  ### A band binds to one of three things
+
+  #57 settled the seasonal-override tension with a rule — renditions automatic,
+  substitutions by consent. Better as a **per-band choice**, because both
+  behaviours are wanted by different people on the same device:
+
+  | binding | in October | |
+  |---|---|---|
+  | **a recording** | unchanged, that exact clip forever | "my card is Be Our Guest, always" |
+  | **an id** | re-costumed — same cue, spooky rendition | the interesting middle |
+  | **nothing** | random from whatever's active | "surprise me" |
+
+  Today's enrollment is only the middle case. A recording binding is just a
+  pack-qualified id, so the work is small — and it decides whether "the device
+  changed my sound" reads as magic or as a bug, which depends entirely on which
+  person you ask.
+
+  ### Season and countdown are independent
+
+  |  | counts | doesn't |
+  |---|---|---|
+  | **always on** | Disney — the base theme | a cue pack, pure taste |
+  | **seasonal** | Halloween, birthdays | a decorative overlay |
+
+  All four cells are real and already expressible: `countdown: false` exists,
+  and a theme with no occasion window is simply always active. "Disney counts
+  but has no season" is the top-left cell **and** #57's default pack — the same
+  thing reached from two directions.
+
+  **Voice follows the occasion; cues follow the season.** Already true —
+  `countdown_set_audio_set(o.id)` takes the voice from the occasion. So in
+  October the Halloween countdown speaks as the caretaker while the trip
+  countdown still speaks as Walt, on alternating taps, with nothing special
+  written. Worth not breaking.
+
+  ### Every countdown is its own pressure entry
+
+  Computed independently; when two are due on the same tap, **highest pressure
+  speaks first.** That self-balances with no scheduler: the loser keeps
+  climbing and takes the next one, so nothing starves. Halloween dominates late
+  October because its base is high, and the trip resurfaces the moment
+  Halloween's pressure resets.
+
+  The actual work: `s_cd_pressure` is a **single global int** today, with one
+  active occasion at a time. `cd_rec_t` already carries per-occasion day marks
+  and the first-of-day bonus is already per occasion, so the storage shape
+  exists — it's the pressure that has to become per-occasion.
+
+  ### The sparkle: a light that means "there is magic waiting"
+
+  Overlay the sparkle (the one used while joining Wi-Fi) onto the idle breathe
+  when something is pending. Tap, hear it, and if more is pending it keeps
+  sparkling; when nothing is left, back to plain breathe.
+
+  October 31st: sparkles from midnight. Tap → spooky *today*. Still sparkling.
+  Tap → the trip countdown. Nothing pending → plain breathe.
+
+  > **Drive it from the FORCED list, not from pressure.** Pressure is never
+  > zero — that is the entire model — so "sparkle when pressure > 0" sparkles
+  > permanently, and a light that is always on says nothing. It would be the
+  > countdown-invisible-13-days-in-14 failure inverted: technically accurate,
+  > practically useless.
+  >
+  > Forced items are certainties, so the sparkle becomes a promise the device
+  > can always keep: *something is here, and tapping gets it.* An ordinary
+  > Tuesday breathes plainly, which is what makes the 31st feel like something.
+
+  Details to get right: the day rolls at midnight and the device must notice
+  without a tap; forced state survives a reboot (the day marks are in NVS), so
+  the sparkle resumes after a power cut; and it must **overlay** the breathe
+  rather than replace it, or the device looks like it's still joining Wi-Fi.
+- **#58 A sample-rate knob when building a pack** — the root profile keeps each
+  cue at its *source* rate, so the pack currently ships eight cues at 44100 and
+  the rest at 22050. Not a fault: the player calls
+  `i2s_channel_reconfig_std_clock` per file and 44100 has been in production
+  since 1.4.0. It's **waste** — roughly double the bytes for material that is
+  mono, 64 kbps, and played through a small speaker.
+
+  Add `-Rate` to `make-pack.ps1` / `build-audio.ps1`: default 22050, `source`
+  to keep as-is, or any value. Two things to keep right:
+
+  - **`cd/` stays pinned regardless.** Countdown clips splice together, and a
+    mixed bank is the one place a rate change is audible.
+  - **Downsample at encode, from the master** — never re-encode the shipped
+    mp3. `assets\audio-src\` is the source of truth precisely so quality
+    decisions can be remade rather than compounded.
+
+  Storage isn't pressing (2.6 MB of a 9.9 MB partition), so this is about the
+  download every device does, not the flash it sits in.
 - **#57 Cue identity vs cue rendition — how a theme crosses a season** — the
   root `cues/` isn't a default, it's *a pack that happens to be unpacked at the
   root and given no name*. That's why "keep the caretaker's sounds all year"
