@@ -100,11 +100,23 @@ Firmware and audio ship by different paths and arrive independently. That is
 fine until a release changes *where* clips live — then the two halves have to
 agree, and the obvious order is the wrong one.
 
-**Pack first = every device goes silent.** Old firmware looks for `chime.mp3`
-at the root; the new pack has `cues/chime.mp3`, and sync removes what the
-manifest doesn't list. A tap then plays nothing, which is the one outcome the
-whole sound-selection design exists to prevent — on a device in somebody
-else's house.
+**Pack first is the wrong order.** Old firmware looks for `chime.mp3` at the
+root; the new pack puts it at `cues/chime.mp3`.
+
+*Corrected: an earlier draft of this section said sync deletes whatever the
+manifest omits, so a pack-first move would silence every device instantly.*
+It does not — `assets.c:353` acts on an explicit `remove` list, precisely so
+"a partial/wrong manifest must never be able to wipe the device's audio". A
+pack-first move alone would leave the old files in place and old firmware
+would keep working.
+
+The order still matters, for two concrete reasons:
+
+- **The migration pack will want to `remove` the old copies** — otherwise
+  every clip is stored twice on a 9.9 MB partition. The moment it does, old
+  firmware has nothing to find.
+- **Partition space.** Carrying both layouts is the only safe interim state,
+  and it has to fit.
 
 The order, and none of it is optional:
 

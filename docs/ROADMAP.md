@@ -575,6 +575,23 @@ of this after the gift is handed over.
   **This one is about the gift, not about v2**, and it arrives on a known
   date — which makes it the rare deadline that can be prepared for calmly.
 
+- **#69 Import should ask, not guess.** `/api/import` (`portal.c:869`) resolves
+  each band's sound id and, when it doesn't resolve, **stores empty — which
+  means RANDOM, permanently.** The common case is restoring a backup *before*
+  the pack has synced, which is precisely what the feature exists for: restore
+  onto a fresh device and every enrolled card silently becomes random.
+
+  Deliberate when written, and left alone in v1.5.0 by decision — the fallback
+  is acceptable and nothing is lost by waiting, because **the import file is in
+  hand at import time**, so resolution can happen while the JSON is still
+  there.
+
+  v2 behaviour: list the ids that didn't resolve and let the owner choose —
+  keep as-is (pending the pack landing), map to a cue that exists, or random.
+  Default to **keep as-is**, since play-time resolution already falls back
+  safely, which also brings this in line with *"the fallback is a play-time
+  decision, never a stored one"*.
+
 - **#68 A pack download makes the device sluggish, at the worst moment.**
   Observed after a reboot that triggered a 16-file pull: animations dragged and
   responses were slow for the duration. It kept working correctly throughout —
@@ -674,6 +691,30 @@ it stays an editable setting rather than a derived value.
 of the constant. It is a hard blocker for the *second* device, which makes it a
 prerequisite for anything public.
 
+### Serving dev JSON to a real device, over real HTTPS
+
+Everything a device fetches is a static file over HTTPS, so local development
+needs a static server — but the *HTTPS* part is the awkward bit. The device
+validates against the bundled `esp-x509-crt-bundle`, so a self-signed cert
+means either compiling a private CA into the firmware or adding a
+plain-HTTP escape hatch, and **an escape hatch that disables certificate
+checking is exactly the kind of thing that ships by accident.**
+
+**Available and much better: a publicly-trusted cert for a bench hostname.**
+`acme.sh` is already running here, so a dedicated subdomain on our own domain
+can carry a real certificate, with the key kept on the file server and never
+in any repo (both `.gitignore`s already refuse `*.pem`, `*.key`, `signing/`).
+
+Why it is worth the ten minutes: **no firmware change at all.** A
+publicly-trusted chain just works against the bundle the device already ships,
+so the dev loop tests the *same* code path production uses — rather than a
+weakened one that has to be remembered and removed.
+
+Notes for whoever sets it up: DNS-01 issuance avoids exposing the box for a
+LAN-only host; certs renew on ~90 days, so the dev server needs to pick up a
+renewed cert without being rebuilt; and the hostname belongs in
+`deployment-live.md` (private) rather than here, alongside the other real URLs.
+
 ### Prerequisite: a bench target
 
 **#60 A bare-board build — ESP32, a speaker and a button.** Once the gift is
@@ -708,10 +749,14 @@ then the pack moves" (see SHIPPING **C**) needs a device you can point at an
 
   **Two URLs is the near-term piece.** The device holds one `assets-url`
   today. Two sources means each must own a *namespace* and manage only its own
-  files — sync currently removes anything the manifest doesn't list, so two
-  sources naively combined means **source A deletes source B's audio on every
-  sync**, alternately, forever. Whoever builds this: namespaced removal is the
-  requirement, not a refinement.
+  files.
+
+  *Corrected: an earlier draft said sync removes anything a manifest omits, so
+  two sources would delete each other's audio alternately forever. That is not
+  how it works* — removal is an explicit `remove` list (`assets.c:353`), so
+  omission is harmless and the doomsday loop does not exist. The requirement
+  survives in weaker form: **a source's `remove` list may only name files in
+  its own namespace**, or one publisher can retire another's clips.
 
   Also worth settling then: which source wins when both offer the same cue id,
   and whether a private pack may re-render a public theme's clips (it should —
@@ -954,12 +999,18 @@ then the pack moves" (see SHIPPING **C**) needs a device you can point at an
   theme can stay usable all year for almost no space, while its countdown
   sleeps until its window opens.
 
-  > **Pinned content is exempt from manifest-driven removal.** Sync deletes
-  > what the manifest no longer lists — so today, a **vendor retiring a theme
-  > silently breaks a card that was bound to it.** The device is doing as it's
-  > told and the owner did nothing wrong. Pinning has to override removal, not
-  > just eviction: a pinned clip stays until the *owner* unbinds it, whatever
-  > the publisher does afterwards.
+  > **Pinned content is exempt from publisher-driven removal.** A pinned clip
+  > stays until the *owner* unbinds it, whatever the publisher does afterwards.
+  >
+  > *Corrected: an earlier draft claimed sync deletes whatever the manifest
+  > stops listing. It does not.* `assets.c:353` acts on an **explicit `remove`
+  > list**, with a comment saying why — *"a partial/wrong manifest must never
+  > be able to wipe the device's audio."* That decision was already made, and
+  > it is the same principle this section arrives at from the other end.
+  >
+  > The hazard is therefore **narrower but still real**: a publisher who names
+  > a retired clip in `remove` breaks a card bound to it. Omission is harmless;
+  > an explicit `remove` is not. Pinning must override `remove`.
   >
   > This is the same lesson as "the fallback is a play-time decision, never a
   > stored one" (#57), arriving from the other end: **the device must never
