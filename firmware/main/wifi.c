@@ -110,7 +110,7 @@ const char *wifi_auth_name(int authmode)
     }
 }
 
-static const char *cipher_name(int c)
+const char *wifi_cipher_name(int c)
 {
     switch (c) {
     case WIFI_CIPHER_TYPE_NONE:       return "none";
@@ -264,7 +264,7 @@ void wifi_scan_report(const char *want_ssid)
         ESP_LOGI(TAG, "  %c ch%-3d %4d dBm  %-18s %s/%s  %.32s%s",
                  mine ? '>' : ' ', a->primary, a->rssi,
                  wifi_auth_name(a->authmode),
-                 cipher_name(a->pairwise_cipher), cipher_name(a->group_cipher),
+                 wifi_cipher_name(a->pairwise_cipher), wifi_cipher_name(a->group_cipher),
                  (const char *)a->ssid,
                  a->ssid[0] ? "" : "(hidden)");
         // Same row, for the report that leaves the device. Truncation is fine
@@ -295,7 +295,7 @@ void wifi_scan_report(const char *want_ssid)
             ESP_LOGI(TAG, "scan: '%s' IS on air - ch %d, %d dBm, %s (%s/%s)",
                      want_ssid, s_diag.channel, s_diag.rssi,
                      wifi_auth_name(s_diag.authmode),
-                     cipher_name(s_diag.pairwise), cipher_name(s_diag.group));
+                     wifi_cipher_name(s_diag.pairwise), wifi_cipher_name(s_diag.group));
         else
             ESP_LOGW(TAG, "scan: '%s' NOT FOUND. Check the name (it is "
                           "case-sensitive) and that the network offers 2.4 GHz.",

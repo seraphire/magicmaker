@@ -1293,9 +1293,9 @@ static esp_err_t api_scan(httpd_req_t *req)
 // byte-for-byte what this returns.
 static esp_err_t api_wifi_report(httpd_req_t *req)
 {
-    char *body = malloc(4096);
+    char *body = malloc(6144);
     if (!body) return ESP_FAIL;
-    int n = netdiag_report(body, 4096);
+    int n = netdiag_report(body, 6144);
 
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

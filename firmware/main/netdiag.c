@@ -20,7 +20,7 @@ static const char *TAG = "netdiag";
 #define REPORT_PATH "/spiffs/sys/wifi-last.txt"
 #define REPORT_TMP  "/spiffs/sys/wifi-last.tmp"
 
-#define REPORT_MAX 2048
+#define REPORT_MAX 3072
 
 int netdiag_render(char *out, size_t sz)
 {
@@ -66,8 +66,11 @@ int netdiag_render(char *out, size_t sz)
 
     if (d->scanned && d->ssid_seen && n > 0 && (size_t)n < sz)
         n += snprintf(out + n, sz - n,
-                      "signal    : %d dBm on channel %d, security %s\n",
-                      d->rssi, d->channel, wifi_auth_name(d->authmode));
+                      "signal    : %d dBm on channel %d\n"
+                      "security  : %s, pairwise %s, group %s\n",
+                      d->rssi, d->channel,
+                      wifi_auth_name(d->authmode),
+                      wifi_cipher_name(d->pairwise), wifi_cipher_name(d->group));
 
     if (n > 0 && (size_t)n < sz)
         n += snprintf(out + n, sz - n,
@@ -80,6 +83,26 @@ int netdiag_render(char *out, size_t sz)
             d->reason, wifi_reason_name(d->reason),
             d->got_ip ? "yes" : "no",
             wifi_diag_verdict());
+
+    // What WE asked for. Without it the reader states the AP's terms and stays
+    // silent about its own, which makes "is this a security mismatch?"
+    // unanswerable from the report - the one question it is most often asked.
+    //
+    // Static text on purpose. Every line here is a compile-time or
+    // set-once-per-join fact, so it cannot drift from what the device did, and
+    // it costs nothing to be certain of.
+    if (n > 0 && (size_t)n < sz)
+        n += snprintf(out + n, sz - n,
+            "\nwhat this reader offered\n"
+            "  minimum security : WPA2. (Asked as \"any\", but the driver raises it\n"
+            "                     to WPA2 whenever the password is 8 characters or\n"
+            "                     more - which is why an old WPA/TKIP-only network\n"
+            "                     is refused, with error 211.)\n"
+            "  WPA3 (SAE)       : supported, including hash-to-element\n"
+            "  management frames: capable, not required (so a WPA2/WPA3 network\n"
+            "                     may pick either)\n"
+            "  scan             : all channels, strongest access point first\n"
+            "  bands            : 2.4 GHz only - this radio has no 5 GHz\n");
 
     const char *scan = wifi_scan_text();
     if (scan && scan[0] && n > 0 && (size_t)n < sz)
@@ -176,8 +199,11 @@ int netdiag_report(char *out, size_t sz)
 
         if (d->ssid_seen && n > 0 && (size_t)n < sz)
             n += snprintf(out + n, sz - n,
-                          "signal      : %d dBm on channel %d, security %s\n",
-                          d->rssi, d->channel, wifi_auth_name(d->authmode));
+                          "signal      : %d dBm on channel %d\n"
+                          "security    : %s, pairwise %s, group %s\n",
+                          d->rssi, d->channel,
+                          wifi_auth_name(d->authmode),
+                          wifi_cipher_name(d->pairwise), wifi_cipher_name(d->group));
 
         const char *scan = wifi_scan_text();
         if (scan && scan[0] && n > 0 && (size_t)n < sz)

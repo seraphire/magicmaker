@@ -245,7 +245,7 @@
 #define OTA_TEST_URL         "https://example.com/"
 
 // Running firmware version (bump per release; compared against the manifest).
-#define FW_VERSION           "1.5.1"
+#define FW_VERSION           "1.5.2"
 // Where the update manifest lives (override per-fetch with: update-check <url>).
 #define OTA_MANIFEST_URL     "https://example.com/manifest.json"
 

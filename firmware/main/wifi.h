@@ -101,6 +101,11 @@ const wifi_diag_t *wifi_diag(void);
 const char *wifi_reason_name(int reason);
 const char *wifi_auth_name(int authmode);
 
+// Cipher names, for the same reason as the two above: "CCMP" travels, 4 does
+// not. Exposed because the report needs to state what the AP asked for, and
+// the cipher is the half of that which the authmode alone does not say.
+const char *wifi_cipher_name(int cipher);
+
 // The last scan's table as plain text, one network per line, ready to paste
 // into an email. Empty until a scan has run.
 //
