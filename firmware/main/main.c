@@ -33,6 +33,7 @@
 #if WIFI_ENABLE
 #include "appcfg.h"
 #include "wifi.h"
+#include "netdiag.h"
 #include "portal.h"
 #include "webota.h"
 #if NTP_ENABLE
@@ -386,6 +387,11 @@ static net_state_t provision(bool setup_mode)
         // range, ...). Don't trap in the setup AP over a possibly-transient miss:
         // stay usable OFFLINE, keep retrying in the background (auto-recovers when
         // Wi-Fi returns), and tell them how to redo setup on purpose.
+        // Write the diagnosis down BEFORE anything else. From here the device
+        // stays offline and unreachable, and the only way anyone gets a look at
+        // it is a reboot into setup mode - which is precisely what destroys the
+        // RAM holding it.
+        netdiag_save();
         ESP_LOGW(TAG, "Home Wi-Fi join failed - staying offline and retrying");
         audio_play(PROMPT_WIFI_TROUBLE);
         wifi_keep_retrying();
@@ -400,6 +406,12 @@ static net_state_t provision(bool setup_mode)
     // the -<id> keeps two same-named units distinct. Changing the name yields a
     // brand-new SSID, which is also the reliable way to dodge a phone's cached
     // "this network has no captive portal" verdict.
+    // Look around before the AP goes up, while the radio can still be a
+    // station. Once the SoftAP is running, a scan would drag the channel away
+    // from the phone that is connected to it - and that phone is the only way
+    // anybody is reading this device at all.
+    wifi_scan_report(cfg.wifi_ssid);
+
     char ap_ssid[33];   // Wi-Fi SSIDs cap at 32 bytes; bound the name portion
     snprintf(ap_ssid, sizeof(ap_ssid), "%.20s-%s-Setup", cfg.device_name, wifi_device_id());
     wifi_start_ap(ap_ssid);

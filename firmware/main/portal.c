@@ -26,6 +26,7 @@
 #include "leds.h"
 #include "webota.h"
 #include "wifi.h"
+#include "netdiag.h"
 #include "config.h"
 #include "app.h"
 
@@ -68,6 +69,57 @@ static const char ADMIN_FORMS[] =
 "<form method='POST' action='/factory'>"
 "<button type='submit' class='btn-danger'>Factory reset (erase everything)</button></form>"
 "<p><small>Forget Wi-Fi keeps your cards &amp; settings. Factory reset erases all of it.</small></p>";
+
+// ===========================================================================
+// The Wi-Fi report, injected into the {{WIFI}} placeholder.
+//
+// NOT its own {{TOKEN}}, and that is the whole design constraint of this
+// build. It ships to a reader in somebody else's house as a firmware image
+// uploaded through its own setup page - and a firmware image replaces the app
+// partition ONLY. The page itself lives in the LittleFS data partition, which
+// that upload cannot touch. So the markup on the device is frozen at whatever
+// shipped with it, and every byte of this - structure, styling, behaviour -
+// has to arrive inside a string that C substitutes into a placeholder the
+// existing page already has.
+//
+// Hence inline styles instead of a stylesheet rule, and an inline <script>
+// instead of a line in the page's own script block.
+// ===========================================================================
+static const char WIFIDIAG_BLOCK[] =
+"<h2>Wi-Fi trouble report</h2>"
+"<p><small>If somebody is helping you, copy this and send it to them &mdash; it "
+"says far more than &ldquo;it won&rsquo;t connect&rdquo;. It includes the names "
+"of the Wi-Fi networks this reader can see.</small></p>"
+"<pre id='wifiRep' style='background:rgba(127,127,127,.12);"
+"border:1px solid rgba(127,127,127,.35);border-radius:.5em;padding:.6em;"
+"font-size:.75em;line-height:1.35;white-space:pre-wrap;word-break:break-word;"
+"max-height:20em;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace'>"
+"Loading&hellip;</pre>"
+"<p><button type='button' id='wifiCopyBtn'>&#128203; Copy report</button> "
+"<small id='wifiCopyMsg'></small></p>"
+"<script>(function(){"
+"var r=document.getElementById('wifiRep');if(!r)return;"
+"fetch('/api/wifi-report',{cache:'no-store'})"
+".then(function(x){return x.text();})"
+".then(function(t){r.textContent=t||'(nothing recorded)';})"
+".catch(function(){r.textContent='Could not read the report.';});"
+"var b=document.getElementById('wifiCopyBtn'),m=document.getElementById('wifiCopyMsg');"
+/* navigator.clipboard exists ONLY in a secure context. This page is plain HTTP
+   on 192.168.4.1, so on the phone that will actually be used it is undefined -
+   the modern call would do nothing at all, with no error. execCommand is
+   deprecated and is the one that works here, so it is load-bearing. */
+"function fb(t){var a=document.createElement('textarea');a.value=t;"
+"a.setAttribute('readonly','');a.style.position='fixed';a.style.top='0';"
+"a.style.opacity='0';document.body.appendChild(a);a.select();"
+"try{a.setSelectionRange(0,t.length);}catch(e){}"
+"var k=false;try{k=document.execCommand('copy');}catch(e){k=false;}"
+"document.body.removeChild(a);return k;}"
+"function d(k){m.textContent=k?' copied \\u2014 now paste it into your email'"
+":' could not copy \\u2014 press and hold the text above to select it';}"
+"b.onclick=function(){var t=r.textContent||'';"
+"if(navigator.clipboard&&navigator.clipboard.writeText){"
+"navigator.clipboard.writeText(t).then(function(){d(true);},function(){d(fb(t));});"
+"}else{d(fb(t));}};})();</script>";
 
 // ===========================================================================
 // Tiny form helpers: URL-decode in place and pull one field out of an
@@ -183,10 +235,14 @@ static esp_err_t send_config_page(httpd_req_t *req)
         if (v[0]) snprintf(packver, sizeof(packver), " <small>version %s</small>", v);
     }
 
-    char *wifi = malloc(1024);
+    // 4 KB, not 1: this now carries the Wi-Fi report block as well, because
+    // that block cannot have a placeholder of its own on a device whose page
+    // we are unable to replace. See WIFIDIAG_BLOCK.
+    #define WIFI_FRAG_MAX 4096
+    char *wifi = malloc(WIFI_FRAG_MAX);
     if (!wifi) return ESP_FAIL;
     if (s_ap_mode) {
-        snprintf(wifi, 1024,
+        snprintf(wifi, WIFI_FRAG_MAX,
             "<label>Wi-Fi network</label><input name='ssid' value='%s'>"
             "<label>Wi-Fi password</label><input name='pass' type='password' placeholder='(unchanged)'>"
             "<label class='chk'><input type='checkbox' id='showpw'>Show password</label>"
@@ -195,7 +251,7 @@ static esp_err_t send_config_page(httpd_req_t *req)
             "<small>Optional, and private to this device - where its sounds come from.</small>",
             cfg.wifi_ssid, cfg.manifest_url, cfg.assets_url);
     } else {
-        snprintf(wifi, 1024,
+        snprintf(wifi, WIFI_FRAG_MAX,
             "<div class='status'>Wi-Fi: <b>%s</b> %s<br>"
             "Updates: <b>%s</b><br>"
             "Audio pack: <b>%s</b>%s<br>"
@@ -205,6 +261,16 @@ static esp_err_t send_config_page(httpd_req_t *req)
             cfg.manifest_url[0] ? cfg.manifest_url : "(none)",
             cfg.assets_url[0] ? cfg.assets_url : "(none)",
             packver);
+    }
+
+    // Append the report where the Wi-Fi fields already are - which is exactly
+    // where somebody stands when they are failing to connect. Omitted entirely
+    // on a reader that has nothing to report, so a healthy device does not grow
+    // a diagnostic box nobody should read.
+    if (netdiag_have()) {
+        size_t used = strlen(wifi);
+        if (used + sizeof(WIFIDIAG_BLOCK) < WIFI_FRAG_MAX)
+            memcpy(wifi + used, WIFIDIAG_BLOCK, sizeof(WIFIDIAG_BLOCK));
     }
 
     char idlecol[10];
@@ -241,7 +307,7 @@ static esp_err_t send_config_page(httpd_req_t *req)
     struct stat st;
     FILE *f = NULL;
     char *tpl = NULL;
-    if (stat(PAGE_PATH, &st) == 0 && st.st_size > 0 && st.st_size < 32768 &&
+    if (stat(PAGE_PATH, &st) == 0 && st.st_size > 0 && st.st_size < 65536 &&
         (f = fopen(PAGE_PATH, "r")) != NULL) {
         tpl = malloc(st.st_size + 1);
         if (tpl) {
@@ -1221,6 +1287,23 @@ static esp_err_t api_scan(httpd_req_t *req)
     return httpd_resp_send(req, body, n);
 }
 
+
+// GET /api/wifi-report -> the report as plain text. Text and not JSON because
+// its destination is an email: what the copy button puts on the clipboard is
+// byte-for-byte what this returns.
+static esp_err_t api_wifi_report(httpd_req_t *req)
+{
+    char *body = malloc(4096);
+    if (!body) return ESP_FAIL;
+    int n = netdiag_report(body, 4096);
+
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t rc = httpd_resp_send(req, body, n);
+    free(body);
+    return rc;
+}
+
 static esp_err_t api_cd_replay(httpd_req_t *req)
 {
     char body[128];
@@ -1347,6 +1430,7 @@ void portal_start(bool ap_mode)
     httpd_uri_t api_snddel= { .uri = "/api/sound/delete", .method = HTTP_POST, .handler = api_sound_delete };
     httpd_uri_t api_rep   = { .uri = "/api/countdown/replay", .method = HTTP_POST, .handler = api_cd_replay };
     httpd_uri_t api_scan_ = { .uri = "/api/scan",             .method = HTTP_GET,  .handler = api_scan };
+    httpd_uri_t api_wrep  = { .uri = "/api/wifi-report",      .method = HTTP_GET,  .handler = api_wifi_report };
     httpd_uri_t api_rbt   = { .uri = "/api/reboot",           .method = HTTP_POST, .handler = api_reboot };
     REG(&root);
     REG(&favicon);
@@ -1362,6 +1446,7 @@ void portal_start(bool ap_mode)
     REG(&api_snddel);
     REG(&api_rep);
     REG(&api_scan_);
+    REG(&api_wrep);
     REG(&api_rbt);
     REG(&api_exp);
     REG(&api_imp);

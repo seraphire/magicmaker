@@ -192,6 +192,11 @@
 #define WIFI_ENABLE          1
 #define WIFI_AP_PREFIX       "MagicMaker"        // SoftAP SSID = PREFIX-<id>-Setup
 #define WIFI_AP_MAX_CONN     4
+// Diagnostic: hold the modem awake for the whole join. OFF - the failure this
+// was armed for turned out to be a 5 GHz-only access point, which power save
+// had nothing to do with. Kept as a switch because the next mystery may want it.
+#define WIFI_DIAG_NO_POWERSAVE 0
+
 #define WIFI_STA_TIMEOUT_MS  15000               // wait this long to join home Wi-Fi
 
 // Setup / recovery is entered by holding the program button *through power-on*
@@ -240,7 +245,7 @@
 #define OTA_TEST_URL         "https://example.com/"
 
 // Running firmware version (bump per release; compared against the manifest).
-#define FW_VERSION           "1.5.0"
+#define FW_VERSION           "1.5.1"
 // Where the update manifest lives (override per-fetch with: update-check <url>).
 #define OTA_MANIFEST_URL     "https://example.com/manifest.json"
 

@@ -9,6 +9,7 @@ idf_component_register(
         "store.c"
         "appcfg.c"
         "wifi.c"
+        "netdiag.c"
         "portal.c"
         "cli.c"
         "ntp.c"
@@ -31,3 +32,17 @@ idf_component_register(
 # flash it alongside the app. FLASH_IN_PROJECT ties it into the normal build so
 # `idf.py flash` writes the data image too - no manual step.
 littlefs_create_partition_image(storage ../spiffs FLASH_IN_PROJECT)
+
+# WHICH BUILD - a diagnostic image handed to somebody in another house has to be
+# identifiable when the report comes back by email. netdiag.c prints this.
+execute_process(
+    COMMAND git rev-parse --short=7 HEAD
+    WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+    OUTPUT_VARIABLE MM_GIT_SHA
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT MM_GIT_SHA)
+    set(MM_GIT_SHA "nogit")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE MM_GIT_SHA="${MM_GIT_SHA}")

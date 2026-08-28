@@ -8,6 +8,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // One-time init: netif, default event loop, and the Wi-Fi driver (idle).
 // Safe to call once at boot after NVS is initialised.
@@ -58,3 +59,63 @@ const char *wifi_hostname(void);
 // reboot, at a point where the new name is saved but mDNS is still running under
 // the old one (or, in AP mode, not running at all).
 void wifi_hostname_for(const char *instance, char *out, size_t sz);
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+//
+// A device that cannot join is also a device nobody can log into - no .local
+// name, no page, no LAN. Everything the driver knows about WHY is delivered
+// once, as an event, to a console nobody is watching, and is then gone. So it
+// is kept here instead: the last scan's view of the target network and the last
+// disconnect reason, in RAM, askable afterwards.
+//
+// The failures this exists for looked identical from the outside - "it won't
+// connect to my hotspot" - and are completely different underneath: an SSID
+// that never appeared in a scan (wrong band, wrong channel) is not a wrong
+// password is not a WPA3 handshake the AP hung up on. Reason 201 vs 202 vs 204
+// vs 210 answers that in one line, and asking the owner to read one line back
+// is the only remote diagnosis this device will ever get.
+// ---------------------------------------------------------------------------
+typedef struct {
+    bool     scanned;      // a scan has run this boot
+    bool     ssid_seen;    // the target SSID was in the last scan
+    int      aps_seen;     // how many APs that scan found at all (0 = deaf radio
+                           // or nothing on air; distinguishes "can't see YOURS"
+                           // from "can't see ANY", which are different faults)
+    int8_t   rssi;         // of the target, when seen
+    uint8_t  channel;      // ditto
+    uint8_t  authmode;     // wifi_auth_mode_t of the target, when seen
+    uint8_t  pairwise;     // wifi_cipher_type_t
+    uint8_t  group;        // wifi_cipher_type_t
+    int      reason;       // last STA_DISCONNECTED reason (0 = never disconnected)
+    int      attempts;     // esp_wifi_connect() calls this boot
+    bool     got_ip;       // held an IP at least once this boot
+    char     ssid[33];     // what we were trying to join
+} wifi_diag_t;
+
+// The live record. Never NULL; zeroed until something has happened.
+const wifi_diag_t *wifi_diag(void);
+
+// Human names for the numbers above. Both always return a printable string -
+// print the NUMBER as well, because an unrecognised code still has to travel.
+const char *wifi_reason_name(int reason);
+const char *wifi_auth_name(int authmode);
+
+// The last scan's table as plain text, one network per line, ready to paste
+// into an email. Empty until a scan has run.
+//
+// Kept as TEXT rather than as records because of who reads it: it leaves this
+// device through a copy button on a page and arrives as an email from somebody
+// who cannot be asked to run anything. A structured list would have to be
+// rendered somewhere, and the only somewhere is here.
+const char *wifi_scan_text(void);
+
+// One sentence naming the most likely cause, for whoever is reading a console
+// or (later) a page rather than an enum. Always returns something printable.
+const char *wifi_diag_verdict(void);
+
+// Scan all 2.4 GHz channels and log every AP found, flagging `want_ssid` if it
+// is among them. Blocking, roughly two seconds. Fills the diag record above.
+// Runs before every join: "is the network even on the air, and on a band this
+// radio has?" is the first question and it used to be unanswerable in the field.
+void wifi_scan_report(const char *want_ssid);
