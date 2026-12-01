@@ -1,0 +1,56 @@
+# MagicMaker dev box for Tavern. Usage and first-run steps: devbox/README.md
+name: magicmaker
+
+services:
+  devbox:
+    build:
+      context: .
+      args:
+        IDF_VERSION: ${IDF_VERSION:-v5.5.2}
+        UID: ${HOST_UID:-1000}
+        GID: ${HOST_GID:-1000}
+        DIALOUT_GID: ${DIALOUT_GID:-20}
+    image: magicmaker-devbox:${IDF_VERSION:-v5.5.2}
+    container_name: magicmaker-devbox
+    hostname: devbox
+    init: true
+    restart: unless-stopped
+
+    # Remote Control server. It shows one-time prompts (enable, spawn mode) on
+    # first start, and exits after ~10 min without network; restart brings it back.
+    command: >
+      claude remote-control
+      --name "${RC_NAME:-Tavern MagicMaker}"
+      --spawn same-dir
+    tty: true
+    stdin_open: true
+
+    environment:
+      ESPPORT: ${ESPPORT:-/dev/ttyACM0}
+      ESPBAUD: ${ESPBAUD:-921600}
+
+    volumes:
+      # The repo checkout on Tavern. Default: the repo this devbox/ folder lives in.
+      - ${WORKSPACE:-..}:/workspace
+      # Claude login, settings, history, trusted folders.
+      - claude-config:/home/dev/.claude
+      # ccache + IDF component manager downloads. Safe to delete; just slower next build.
+      - build-cache:/home/dev/.cache
+      # The ESP32-S3's native USB-Serial/JTAG re-enumerates on every reset/flash,
+      # so pass all of /dev and allow the ACM major number instead of a fixed device.
+      - /dev:/dev
+
+    device_cgroup_rules:
+      - "c 166:* rmw"   # /dev/ttyACM*
+      - "c 188:* rmw"   # /dev/ttyUSB* (CP210x/CH340 boards, in case)
+
+    # Hard caps so a runaway build can't take the box down.
+    # cpuset (not cpus) so nproc inside reports 6 and ninja/make size their -j to it.
+    cpuset: "${DEVBOX_CPUSET:-0-5}"
+    mem_limit: ${DEVBOX_MEM:-10g}
+    memswap_limit: ${DEVBOX_MEM:-10g}
+    pids_limit: 4096
+
+volumes:
+  claude-config:
+  build-cache:

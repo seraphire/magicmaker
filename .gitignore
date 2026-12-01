@@ -29,3 +29,6 @@ Thumbs.db
 *.pem
 *.key
 signing/
+
+# --- devbox local settings ---
+devbox/.env
