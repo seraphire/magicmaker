@@ -58,7 +58,7 @@ The machine now shows up in the Claude app as "Tavern MagicMaker" (`RC_NAME`).
 docker compose logs -f devbox                          # server output
 docker exec -it magicmaker-devbox bash                 # a shell with idf.py ready
 docker exec magicmaker-devbox ls -l /dev/ttyACM0
-docker exec magicmaker-devbox esptool --port /dev/ttyACM0 chip-id
+docker exec magicmaker-devbox esptool.py --port /dev/ttyACM0 chip_id
 docker exec magicmaker-devbox idf.py -C firmware build
 ```
 
