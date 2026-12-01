@@ -85,7 +85,8 @@ idf.py -C firmware build
 idf.py -C firmware -p <PORT> flash
 ```
 
-`firmware/setup.ps1` sets up the toolchain on Windows.
+`firmware/setup.ps1` sets up the toolchain on Windows. On Linux,
+[`devbox/`](devbox/README.md) has a Docker setup with IDF and Claude Code.
 
 ## 🔊 About the audio
 
