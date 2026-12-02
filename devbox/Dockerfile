@@ -16,8 +16,21 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ccache curl git less nano openssh-client procps ripgrep sudo tmux usbutils \
+      ccache curl ffmpeg git less nano openssh-client procps ripgrep sudo tmux usbutils \
  && rm -rf /var/lib/apt/lists/*
+
+# PowerShell, so the repo's tools/*.ps1 (release.ps1, make-pack.ps1,
+# build-audio.ps1 - which also wants the ffmpeg above) run here as they do on
+# Windows, instead of being kept in two languages. Microsoft's apt repo for the
+# base image's Ubuntu release.
+RUN . /etc/os-release \
+ && curl -fsSL -o /tmp/msprod.deb \
+      "https://packages.microsoft.com/config/ubuntu/${VERSION_ID}/packages-microsoft-prod.deb" \
+ && dpkg -i /tmp/msprod.deb && rm /tmp/msprod.deb \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends powershell \
+ && rm -rf /var/lib/apt/lists/* \
+ && pwsh -NoLogo -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
 
 # Non-root user whose UID matches the host user, so files written into the
 # bind-mounted repo stay owned by you on Tavern. Ubuntu 24.04 images ship a
