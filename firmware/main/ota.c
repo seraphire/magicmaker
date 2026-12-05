@@ -16,25 +16,188 @@
 #include "store.h"
 #include "assets.h"
 #include "appcfg.h"
+#include "wifi.h"
+#include "nvs.h"
+#include "esp_timer.h"
+#include "esp_app_desc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "remote.h"        // remote_heavy_work_begin() - see ota_update_from_manifest() below
 
 static const char *TAG = "ota";
 
 // Manifest can now carry an asset list, so it's bigger than the old flat form.
 #define OTA_MANIFEST_MAX 8192
 
-bool ota_mark_valid(void)
+bool ota_image_pending(void)
 {
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(run, &st) == ESP_OK &&
-        st == ESP_OTA_IMG_PENDING_VERIFY) {
-        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
-            ESP_LOGI(TAG, "OTA image confirmed healthy on '%s' (rollback cancelled)", run->label);
-        else
-            ESP_LOGW(TAG, "could not mark image valid");
-        return true;            // this boot is a freshly-installed image
+    return esp_ota_get_state_partition(run, &st) == ESP_OK &&
+           st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+bool ota_mark_valid(void)
+{
+    if (!ota_image_pending()) return false;
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
+        ESP_LOGI(TAG, "OTA image confirmed healthy on '%s' (rollback cancelled)", run->label);
+    else
+        ESP_LOGW(TAG, "could not mark image valid");
+    return true;                // this boot is a freshly-installed image
+}
+
+// --- health confirmation -----------------------------------------------------
+//
+// WHY THIS IS NOT ONE LINE IN app_main ANY MORE. The image used to confirm
+// itself as soon as the LEDs and the reader were up - before the network task
+// even existed. Everything after that line was unprotected: a crash in the net
+// task, a TLS regression, a manifest the new parser rejects. The bootloader had
+// already been told "keep this one", so a unit that could no longer update was
+// kept that way, and on the gift the fix is a cable the household does not have.
+//
+// So the image now has to prove the one thing that matters for recovery: it can
+// fetch a manifest. Rules, checked every few seconds while pending:
+//
+//   - nothing before OTA_CONFIRM_MIN_UP_S: a crash loop in the first minute
+//     always rolls back, whatever else is true
+//   - no update host to prove (setup mode, never provisioned, dormant manifest):
+//     confirm on uptime - there is nothing this image could fail at
+//   - a manifest fetched and parsed (the normal startup check, or our own probe
+//     every OTA_CONFIRM_PROBE_S): confirm
+//   - deadline passed and Wi-Fi NEVER came up: confirm. The household's router
+//     is not this image's fault, and rolling back would not fix it
+//   - deadline passed, Wi-Fi came up, no manifest ever: ROLL BACK. This image
+//     can reach the network and still cannot update - the exact failure that
+//     strands a unit
+//
+// Data migrations wait for on_confirmed(), so a rollback always lands on data
+// the previous app wrote. The cost: legacy records stay hex-keyed for up to the
+// deadline, and store_lookup() reads them read-only in the meantime.
+
+static volatile bool s_manifest_ok = false;
+static volatile bool s_confirmed   = true;     // ordinary boots are confirmed
+static ota_confirm_cfg_t s_ccfg;
+static char s_curl[256];
+
+void ota_note_manifest_ok(void) { s_manifest_ok = true; }
+bool ota_confirmed(void)        { return s_confirmed; }
+
+static void confirm_now(const char *why)
+{
+    ESP_LOGW(TAG, "confirming this image: %s", why);
+    ota_mark_valid();
+    s_confirmed = true;
+    if (s_ccfg.on_confirmed) s_ccfg.on_confirmed();
+}
+
+// One manifest fetch of our own, serialised with every other heavy job. Skips
+// (returns false) rather than waits if something else holds the lock - that
+// something is usually the startup check, which will report on its own.
+static bool probe_manifest(void)
+{
+    if (!s_curl[0] || !assets_heavy_lock(0)) return false;
+    ota_manifest_t m;
+    bool ok = (ota_fetch_manifest(s_curl, &m) == 0);
+    assets_heavy_unlock();
+    return ok;
+}
+
+static void confirm_task(void *arg)
+{
+    (void)arg;
+    bool     seen_wifi  = false;
+    int64_t  last_probe = 0;
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        int64_t up = esp_timer_get_time() / 1000000;
+        if (wifi_is_connected()) seen_wifi = true;
+        if (up < OTA_CONFIRM_MIN_UP_S) continue;
+
+        if (!s_ccfg.expect_update_host) { confirm_now("no update host to prove - stable for a minute"); break; }
+        if (s_manifest_ok)              { confirm_now("update host reached");                          break; }
+
+        if (wifi_is_connected() && up - last_probe >= OTA_CONFIRM_PROBE_S) {
+            last_probe = up;
+            if (probe_manifest()) { confirm_now("update host reached (own probe)"); break; }
+        }
+
+        if (up >= OTA_CONFIRM_DEADLINE_S) {
+            if (!seen_wifi) { confirm_now("Wi-Fi never came up - not this image's fault"); break; }
+            ESP_LOGE(TAG, "joined Wi-Fi but never reached %s in %d s - ROLLING BACK",
+                     s_curl, OTA_CONFIRM_DEADLINE_S);
+            vTaskDelay(pdMS_TO_TICKS(300));
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+            // Only returns if there is nothing to roll back to. Keeping the
+            // image beats bricking it.
+            confirm_now("rollback impossible - keeping this image");
+            break;
+        }
     }
-    return false;
+    vTaskDelete(NULL);
+}
+
+void ota_confirm_start(const ota_confirm_cfg_t *cfg)
+{
+    memset(&s_ccfg, 0, sizeof(s_ccfg));
+    if (cfg) s_ccfg = *cfg;
+    s_curl[0] = '\0';
+    if (cfg && cfg->manifest_url)
+        snprintf(s_curl, sizeof(s_curl), "%s", cfg->manifest_url);
+    s_ccfg.manifest_url = s_curl;
+
+    if (!ota_image_pending()) {                 // ordinary boot: nothing to prove
+        s_confirmed = true;
+        if (s_ccfg.on_confirmed) s_ccfg.on_confirmed();
+        return;
+    }
+    s_confirmed = false;
+    ESP_LOGW(TAG, "fresh install, NOT yet confirmed: %s",
+             s_ccfg.expect_update_host ? "waiting to reach the update host"
+                                       : "confirming after a minute of uptime");
+    if (xTaskCreate(confirm_task, "otaok", 6144, NULL, 4, NULL) != pdPASS) {
+        // No task means no proof; the old behaviour is the safe fallback.
+        confirm_now("could not start the confirm task");
+    }
+}
+
+// The image a rollback just took away, if it is the one being offered again.
+//
+// 1.5.0 had no memory of a failed image: roll back, see the same "newer"
+// version in the manifest, download it, crash, roll back - every few minutes,
+// until somebody edited the manifest. The bootloader already remembers which
+// slot it abandoned; this reads that slot's version (PROJECT_VER == FW_VERSION
+// since 1.6).
+//
+// ONE RETRY, NOT ZERO. Any reboot before the image is confirmed counts as a
+// failure to the bootloader - including somebody unplugging it in the first
+// minute, which the bench did by accident on its first try. Refusing outright
+// would let one power cut blacklist a good release forever. So the first
+// rollback of a version earns one more attempt, and only a second rollback of
+// the same version stops it. A fixed build has to carry a new version number.
+#define RB_NS "ota"
+static bool rolled_back_from(const char *version)
+{
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+    if (!bad || !version || !version[0]) return false;
+    esp_app_desc_t d;
+    if (esp_ota_get_partition_description(bad, &d) != ESP_OK) return false;
+    if (strcmp(d.version, version) != 0) return false;
+
+    nvs_handle_t h;
+    if (nvs_open(RB_NS, NVS_READWRITE, &h) != ESP_OK) return true;   // can't count: be safe
+    char seen[32] = "";
+    size_t n = sizeof(seen);
+    bool retried = (nvs_get_str(h, "rb_retry", seen, &n) == ESP_OK && strcmp(seen, version) == 0);
+    if (!retried) {
+        nvs_set_str(h, "rb_retry", version);       // remember the one retry is spent
+        nvs_commit(h);
+        ESP_LOGW(TAG, "%s rolled back once (crash or power cut?) - allowing ONE more try", version);
+    }
+    nvs_close(h);
+    return retried;
 }
 
 // --- OTA install session state (single-flight) ------------------------------
@@ -407,7 +570,19 @@ esp_err_t ota_install_from_url(const char *url, const char *expect_sha256,
     return r;
 }
 
-esp_err_t ota_update_from_manifest(const char *manifest_url,
+// Whether ota_update_from_manifest() (below) is running right now - set for
+// the whole window BEFORE its own malloc(OTA_MANIFEST_MAX), so remote.c's
+// heavy_work_now() can gate on the manifest fetch and the assets_sync_json()
+// re-hash, not just on the assets_sync_pack() call inside this function.
+static volatile bool s_ota_check_busy = false;
+
+// The version the last manifest we could parse offered - for the page's
+// "Check now" answer. Display only; nothing decides anything from it.
+static char s_last_offered[24];
+const char *ota_last_offered(void) { return s_last_offered; }
+bool ota_check_busy(void) { return s_ota_check_busy; }
+
+static esp_err_t ota_update_from_manifest_impl(const char *manifest_url,
                                    const char *cur_version, bool *installed,
                                    bool verify_assets)
 {
@@ -427,6 +602,17 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
     if (assets_updated > 0)
         ESP_LOGI(TAG, "synced %d asset file(s) from manifest", assets_updated);
 
+    // Everything below needs only the parsed fields, which ota_manifest_t holds
+    // as its own copies. Free the text BEFORE the pack sync: it is the biggest
+    // job this device does, and it used to run with this 8 KB still allocated
+    // for no reason (RAM audit, 15 Sep 2026).
+    ota_manifest_t m;
+    int prc = ota_parse_manifest(json, &m);
+    free(json);
+    json = NULL;
+    if (prc == 0) ota_note_manifest_ok();      // proof for a pending image (ota_confirm_start)
+    if (prc == 0) snprintf(s_last_offered, sizeof(s_last_offered), "%s", m.version);
+
     // The device's own audio pack, if it has one. Separate URL, separate
     // document, usually a private one - the public firmware manifest can't
     // carry a personal voice bank.
@@ -441,18 +627,16 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
     {
         device_config_t pcfg;
         appcfg_load(&pcfg);
-        if (pcfg.assets_url[0]) {
+        const char *pack_url = appcfg_assets_url(&pcfg);   // channel-resolved (#40)
+        if (pack_url[0]) {
             int pack_updated = 0;
-            if (assets_sync_pack(pcfg.assets_url, cur_version, &pack_updated, NULL,
+            if (assets_sync_pack(pack_url, cur_version, &pack_updated, NULL,
                                  verify_assets) != ESP_OK)
                 ESP_LOGW(TAG, "audio pack did not sync - continuing (will retry next check)");
             if (pack_updated > 0)
                 ESP_LOGI(TAG, "synced %d file(s) from the audio pack", pack_updated);
         }
     }
-
-    ota_manifest_t m;
-    int prc = ota_parse_manifest(json, &m);
 
     // Self-relocation: if the manifest names a new manifest_url, adopt it for
     // future checks (host migration). Persisted only - we do NOT re-fetch it
@@ -462,11 +646,16 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
     if (m.manifest_url[0] && url_scheme_ok(m.manifest_url)) {
         device_config_t cfg;
         appcfg_load(&cfg);
-        if (strcmp(cfg.manifest_url, m.manifest_url) != 0) {
+        // Relocates the CURRENT channel only. A beta manifest that moved the
+        // stable pointer would silently re-aim a shipped device at a build
+        // nobody meant it to have - which is exactly what two channels exist
+        // to prevent, so the relocation has to respect them too.
+        const char *cur = appcfg_ota_url(&cfg);
+        if (strcmp(cur, m.manifest_url) != 0) {
             if (strlen(m.manifest_url) < sizeof(cfg.manifest_url)) {
-                ESP_LOGW(TAG, "manifest relocated: '%s' -> '%s'", cfg.manifest_url, m.manifest_url);
-                strncpy(cfg.manifest_url, m.manifest_url, sizeof(cfg.manifest_url) - 1);
-                cfg.manifest_url[sizeof(cfg.manifest_url) - 1] = '\0';
+                ESP_LOGW(TAG, "%s manifest relocated: '%s' -> '%s'",
+                         appcfg_channel_name(&cfg), cur, m.manifest_url);
+                appcfg_set_ota_url(&cfg, m.manifest_url);
                 appcfg_save(&cfg);
             } else {
                 ESP_LOGW(TAG, "new manifest URL too long (%u) - keeping current",
@@ -475,9 +664,34 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
         }
     }
 
-    // Firmware: install only if the manifest version is newer.
+    // Firmware: install only if the manifest version is newer - UNLESS a channel
+    // change has armed a one-shot "different is enough".
+    //
+    // A beta carries a fourth component (1.6.0.1) so it sorts above the stable
+    // it is based on, which makes the return journey a downgrade by every
+    // measure the device has. Strictly-newer therefore strands a unit on beta
+    // permanently, reporting "up to date" the whole time. `channel` sets the
+    // flag; it is cleared as soon as it has been acted on, so this widens the
+    // rule for exactly one check and never becomes a standing licence to
+    // downgrade - which a mistakenly rolled-back manifest could otherwise use
+    // to walk every device in the field backwards.
     esp_err_t rc = ESP_OK;
-    if (prc == 0 && version_cmp(m.version, cur_version) > 0) {
+    const bool switching = store_get_flag("chan_switch", 0) != 0;
+    const int  vc        = version_cmp(m.version, cur_version);
+    const bool due       = switching ? (vc != 0) : (vc > 0);
+
+    if (switching && vc != 0)
+        ESP_LOGW(TAG, "channel switch: taking %s over %s (not newer, but asked for)",
+                 m.version, cur_version);
+
+    bool resolved = false;
+
+    if (prc == 0 && due && rolled_back_from(m.version)) {
+        // Not "resolved": a channel switch stays armed for the next version.
+        ESP_LOGE(TAG, "refusing %s: this device rolled back from it twice - "
+                      "publish a fixed build under a NEW version", m.version);
+        rc = ESP_FAIL;
+    } else if (prc == 0 && due) {
         if (!assets_ok) {
             ESP_LOGW(TAG, "assets incomplete - deferring firmware %s->%s until they sync",
                      cur_version, m.version);
@@ -485,6 +699,7 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
             ESP_LOGI(TAG, "updating %s -> %s from %s", cur_version, m.version, m.firmware_url);
             rc = ota_install_from_url(m.firmware_url, m.sha256, m.sig);
             if (rc == ESP_OK) {
+                resolved = true;
                 if (installed) *installed = true;
                 // A manifest-driven update is *self-initiated*, not "unexpectedly
                 // online", so the reboot into the new image should be silent.
@@ -496,11 +711,63 @@ esp_err_t ota_update_from_manifest(const char *manifest_url,
         }
     } else {
         ESP_LOGI(TAG, "firmware up to date (running %s)", cur_version);
+        // A manifest we could read that offers exactly what we already run has
+        // answered the question the switch asked - the channels agree here.
+        if (prc == 0) resolved = true;
     }
 
-    free(json);
+    // Disarm, but only once the switch has actually been settled. A failed
+    // fetch, an unparsable manifest, deferred assets or a failed install all
+    // leave it armed, so the retry still gets the widened rule instead of
+    // silently reverting to strictly-newer and stranding the unit again.
+    if (switching && resolved) {
+        store_set_flag("chan_switch", 0);
+        ESP_LOGI(TAG, "channel switch settled - back to newer-only");
+    }
+
     // Surface an asset failure even when no firmware update was due, so the
     // caller/user knows a re-run is needed.
     if (rc == ESP_OK && !assets_ok) rc = ESP_FAIL;
     return rc;
+}
+
+esp_err_t ota_update_from_manifest(const char *manifest_url,
+                                   const char *cur_version, bool *installed,
+                                   bool verify_assets)
+{
+    // Serialise first (assets.h): two heavy-work callers must never run at
+    // once. Recursive, because THIS function's own nested call into
+    // assets_sync_pack() below takes it again on the same task.
+    if (!assets_heavy_lock(1000)) {
+        ESP_LOGW(TAG, "another sync/update is in progress - skipped (0x%x)", ESP_ERR_REMOTE_BUSY);
+        if (installed) *installed = false;
+        return ESP_ERR_REMOTE_BUSY;
+    }
+
+    s_ota_check_busy = true;   // heavy_work_now() sees this before any fetch
+                                // starts, and for every exit path below
+
+    esp_err_t r;
+    // Hand-off to remote.c, gating the WHOLE check - the manifest fetch and
+    // assets_sync_json()'s installed.json re-hash are both heap-heavy and
+    // both happen before assets_sync_pack() is ever reached. When this flag
+    // is already set, the nested assets_sync_pack() call inside _impl below
+    // finds remote already torn down (s_client NULL, no session), so its own
+    // remote_heavy_work_begin() call is a cheap immediate true - not a
+    // second wait.
+    if (!remote_heavy_work_begin()) {
+        ESP_LOGW(TAG, "update check skipped: remote support has not released memory yet - will retry (0x%x)",
+                 ESP_ERR_REMOTE_BUSY);
+        if (installed) *installed = false;
+        r = ESP_ERR_REMOTE_BUSY;
+    } else {
+        r = ota_update_from_manifest_impl(manifest_url, cur_version, installed, verify_assets);
+    }
+
+    s_ota_check_busy = false;   // covers every exit path above (the two
+                                // skips, plus every _impl exit: early fetch
+                                // failure, deferred/skipped install, a clean
+                                // run) - never cleared inside _impl itself.
+    assets_heavy_unlock();      // …and releases the lock here, outside _impl
+    return r;
 }

@@ -75,6 +75,7 @@ a,.lnk{color:var(--accentText);}
 #devstate{display:none;margin:.7em 0 0;padding:.5em .7em;border-radius:.4em;
 font-size:.9em;border:1px solid transparent;}
 #devstate.on{display:block;}
+#lasttap{margin:.5em 0 0;}
 #devstate.busy{background:var(--noteBg);border-color:var(--noteLine);color:var(--noteFg);}
 #devstate.off{background:var(--dangBg);border-color:var(--dangBg);color:var(--dangFg);}
 #devstate .dot{display:inline-block;width:.55em;height:.55em;border-radius:50%;
@@ -83,6 +84,7 @@ margin-right:.45em;vertical-align:baseline;background:currentColor;}
 #helpnote{margin:.7em 0 0;padding:.6em .8em;border-radius:.4em;
   background:var(--dangBg);color:var(--dangFg);border:1px solid var(--dangBg);}
 #helpnote p{margin:.35em 0 0;}
+#devnote{margin:.7em 0 0;padding:.6em .8em;border-radius:.4em;background:#5b21b6;color:#fff;font-weight:600;}
 #helpnote a{color:inherit;}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
 /* --- tabs ------------------------------------------------------------- */
@@ -102,6 +104,13 @@ padding-top:1em;border-top:1px solid var(--line);}
 /* --- band manager ----------------------------------------------------- */
 .rowbtn{margin:.3em 0;padding:.45em .9em;font-size:.9em;font-weight:normal;
 background:var(--btn2Bg);color:var(--btn2Fg);border:1px solid var(--line);}
+/* The Wi-Fi report. Monospace because it is a column-aligned record that gets
+   pasted into an email, and wrapping rather than scrolling sideways because a
+   phone is where it will be read. */
+.report{background:var(--card);border:1px solid var(--line);border-radius:.5em;
+padding:.6em;font-size:.78em;line-height:1.35;white-space:pre-wrap;
+word-break:break-word;max-height:22em;overflow:auto;
+font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
 .newband{background:var(--newBg);border:1px solid var(--newLine);border-radius:.5em;
 padding:.7em;margin:.5em 0;}
 .bandgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
@@ -116,6 +125,156 @@ padding:.6em;font-size:.9em;}
 .band button{margin:.3em .3em 0 0;padding:.3em .6em;font-size:.8em;
 background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
 .band button.del{background:var(--dangBg);color:var(--dangFg);}
+.band .who{color:var(--fg);font-size:.8em;margin:.15em 0;}
+.band .who select{width:auto;margin:0 0 0 .3em;padding:.15em .3em;font-size:.9em;}
+/* People. Same card shape as a band on purpose - they are the same kind of
+   thing to the person reading: something the household owns and edits.
+   Occasions and feeds joined the same selectors rather than getting a copy of
+   them, for the same reason: a fourth card that looked slightly different
+   would read as a different kind of thing when it is not. */
+.per,.occ{background:var(--card);border:1px solid var(--line);border-radius:.5em;
+padding:.6em;font-size:.9em;margin:.5em 0;}
+.per .pn,.occ .pn{font-weight:bold;color:var(--accentText);}
+.per .pid,.occ .pid{color:var(--muted);opacity:.75;font-size:.8em;}
+.per .row,.occ .row{display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin:.35em 0;}
+.per .row label,.occ .row label{font-size:.8em;color:var(--muted);min-width:5.5em;}
+.per input,.per select,.occ input,.occ select{margin:0;padding:.25em .4em;
+font-size:.85em;width:auto;flex:1 1 8em;}
+.per .used,.occ .used{color:var(--muted);font-size:.78em;}
+.per .recs{margin:.4em 0;}
+.per .take{display:inline-flex;align-items:center;gap:.25em;margin:.1em .4em .1em 0;font-size:.85em;}
+.per .take button{margin:0;padding:.1em .45em;}
+/* Storage browser. One row per entry, the name first and allowed to wrap, so a
+   long pack path pushes its own line down rather than the buttons off screen. */
+.fsbar{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin:.3em 0;}
+.fsrow{display:flex;flex-wrap:wrap;align-items:center;gap:.4em;padding:.3em .2em;
+border-bottom:1px solid var(--line);font-size:.9em;}
+.fsrow .fsname{flex:1 1 12em;word-break:break-all;}
+.fsrow .fssize{color:var(--muted);font-size:.8em;}
+.fsrow button,.fsbar button{margin:0;padding:.2em .55em;font-size:.8em;
+background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
+.fsrow button.del,.fsbar button.del{background:var(--dangBg);color:var(--dangFg);}
+.fsrow button.on{outline:2px solid var(--accentText);}
+.fsrow.hid{opacity:.6;}   /* shown because "Show hidden files" is on */
+.fsrow .fsleft{font-size:.75em;padding:0 .4em;border-radius:.3em;margin-left:.3em;
+background:var(--btn2Bg);color:var(--btn2Fg);}
+.fsbar .fshid{display:inline-flex;align-items:center;gap:.3em;margin:0 0 0 .6em;
+font-size:.8em;color:var(--muted);font-weight:normal;}
+.fsbar .fshid input{width:auto;margin:0;}
+.per button,.occ button{margin:.3em .3em 0 0;padding:.3em .6em;font-size:.8em;
+background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
+.per button.del,.occ button.del{background:var(--dangBg);color:var(--dangFg);}
+/* Where a record came from, and whether it is speaking. Both are the whole
+   point of the list: an occasion nobody added and cannot delete needs to say
+   so on its own row, or the only question the page raises is "what is that". */
+.occ.sub{border-left:3px solid var(--line2);}
+.occ.quiet{opacity:.55;}
+.occ .tag{display:inline-block;font-size:.72em;color:var(--muted);
+border:1px solid var(--line2);border-radius:.7em;padding:0 .5em;margin-left:.4em;
+vertical-align:middle;white-space:nowrap;}
+.occ .tag.manage{color:var(--warnFg);border-color:var(--warnBg);}
+/* Whether it is talking yet. "waiting" is the state that used to be invisible:
+   switched on, but too far off to mention - so it gets the warning colour. */
+.occ .state{display:inline-block;font-size:.72em;border:1px solid var(--line2);
+border-radius:.7em;padding:0 .5em;margin-right:.3em;color:var(--muted);vertical-align:middle;}
+.occ .state.live{color:var(--accentText);border-color:var(--accentText);}
+.occ .state.wait{color:var(--warnFg);border-color:var(--warnBg);}
+/* List / Timeline / Month. The calendars are drawn from the same records as
+   the list and never from anything of their own, so they cannot disagree. */
+.occview{display:inline-flex;border:1px solid var(--line2);border-radius:.5em;overflow:hidden;margin:.3em 0 .6em;}
+.occview button{margin:0;border:0;border-radius:0;padding:.3em .9em;font-size:.85em;
+background:var(--card);color:var(--muted);font-weight:normal;}
+.occview button[aria-pressed="true"]{background:var(--btn2Bg);color:var(--fg);font-weight:bold;}
+.occ.flash{outline:2px solid var(--accentText);}
+/* Year timeline: one row per voice season and per occasion, today as a line. */
+.tl{font-size:.8em;overflow-x:auto;padding-bottom:.3em;}
+.tlrow{display:flex;align-items:center;min-height:1.7em;}
+.tlrow[data-slot]{cursor:pointer;}
+.tlrow.off{opacity:.45;}
+.tllab{flex:0 0 9.5em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.4em;}
+.tltrack{position:relative;flex:1 1 auto;min-width:24em;height:1.3em;border-bottom:1px solid var(--line);}
+.tlhead .tltrack{height:1.5em;border-bottom:1px solid var(--line2);}
+.tlmon{position:absolute;top:0;height:100%;padding-left:2px;border-left:1px solid var(--line);color:var(--muted);}
+.tltoday{position:absolute;top:0;bottom:0;width:2px;background:var(--dangFg);opacity:.75;}
+.pkbar{display:flex;height:1.1em;border-radius:.35em;overflow:hidden;background:var(--line,#ddd);margin:.6em 0 .3em;}
+.pkbar span{display:block;height:100%;}
+.pklegend{display:flex;flex-wrap:wrap;gap:.3em 1em;font-size:.85em;margin-bottom:.8em;}
+.pklegend i{display:inline-block;width:.8em;height:.8em;border-radius:.2em;margin-right:.3em;vertical-align:-.05em;}
+.pkcard{border:1px solid var(--line,#ddd);border-radius:.5em;padding:.6em .8em;margin:.5em 0;}
+.pkcard .pkh{display:flex;justify-content:space-between;gap:1em;align-items:baseline;}
+.pkcard .pkh b{font-size:1.05em;}
+.pkcard .pkm{font-size:.85em;opacity:.75;}
+.pkcard .pksets{font-size:.9em;margin-top:.3em;}
+.pkcard>summary{cursor:pointer;list-style:none;}
+.pkcard>summary::-webkit-details-marker{display:none;}
+.pkcard>summary .pkh b::before{content:'\25B8 ';opacity:.6;}
+.pkcard[open]>summary .pkh b::before{content:'\25BE ';}
+.pkcard .pkcount{font-size:.9em;margin-top:.2em;}
+.pkcard[open]>summary{margin-bottom:.4em;}
+.pkbreak{width:100%;border-collapse:collapse;font-size:.9em;margin:.4em 0;}
+.pkbreak th{text-align:left;font-weight:600;padding:.5em 0 .15em;border-bottom:1px solid var(--line,#ddd);}
+.pkbreak td{padding:.15em .4em .15em 0;vertical-align:top;}
+.pkbreak td.num{text-align:right;white-space:nowrap;padding-right:0;}
+.tlbar{position:absolute;top:.3em;height:.7em;min-width:3px;border-radius:.35em;}
+.tlbar.win{background:var(--accentText);opacity:.25;}
+.tlbar.win.all{opacity:.12;}
+.tlbar.day{top:.15em;height:1em;background:var(--accentText);}
+.tlbar.season{background:var(--warnBg);}
+.tlsec{margin:.6em 0 .1em;font-weight:bold;color:var(--muted);}
+/* Month grid. Tint = something is announcing that day; stripes = a voice season. */
+.calbar{display:flex;align-items:center;gap:.5em;margin:.2em 0 .4em;}
+.calbar button{margin:0;padding:.15em .7em;font-size:.85em;font-weight:normal;
+background:var(--btn2Bg);color:var(--btn2Fg);}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;font-size:.8em;}
+.caldow{text-align:center;color:var(--muted);}
+.calcell{min-height:3.2em;border:1px solid var(--line);border-radius:.3em;padding:.15em;cursor:pointer;
+background:var(--card);overflow:hidden;}
+.calcell.blank{border:0;background:none;cursor:default;}
+.calcell.live{background:color-mix(in srgb,var(--accentText) 16%,var(--card));}
+.calcell.season{background-image:repeating-linear-gradient(135deg,transparent 0 5px,
+color-mix(in srgb,var(--warnBg) 55%,transparent) 5px 8px);}
+.calcell.today{outline:2px solid var(--dangFg);}
+.calcell.pick{box-shadow:inset 0 0 0 2px var(--accentText);}
+.calnum{display:block;color:var(--muted);}
+/* Season editor rows: voice, from, to. The dates are five characters, so they
+   do not get the full-width share the row's other inputs take. */
+#occseasons{margin:.6em 0;}
+.occ .seasonrow input{flex:0 0 5.5em;}
+.occ .seasonrow select{flex:1 1 10em;}
+.calico{font-size:1.1em;}
+/* Cue packs: dotted on the timeline, a dashed edge on a day. Different from a
+   voice season's shading on purpose - a season changes who speaks, a cue pack
+   changes the sounds, and they switch on by different rules. */
+.tlbar.cue{background:repeating-linear-gradient(90deg,var(--accentText) 0 4px,transparent 4px 7px);}
+.calcell.cue{border:1px dashed var(--accentText);}
+/* A feed's address is a long unguessable path, and it is shown so somebody can
+   tell two subscriptions apart. Broken anywhere rather than allowed to run off
+   the card: real URLs happen to wrap at their slashes, and one with a single
+   long token would not. */
+.occ .when{color:var(--muted);font-size:.85em;margin:.15em 0;word-break:break-word;}
+.occ .when b{color:var(--fg);}
+.occ label.chk{font-size:.85em;margin:.4em 0;}
+/* The owner list. Chips in a row rather than a multi-select, because the ORDER
+   is a setting and a multi-select has no order to show: "Mom and Dad" and "Dad
+   and Mom" are the same two entries in every listbox ever built, and the
+   difference between them is the whole reason this widget exists. So the
+   position on screen IS the answer, and the arrows are how it is changed.
+   The chip does not shrink under its buttons - a two-character target that
+   reorders somebody's anniversary is not one to make small. */
+.occ .owns{display:flex;flex-wrap:wrap;gap:.35em;margin:.25em 0;}
+.occ .own{display:flex;align-items:center;gap:.15em;background:var(--card);
+border:1px solid var(--line2);border-radius:.5em;padding:.1em .2em .1em .5em;
+font-size:.85em;white-space:nowrap;}
+.occ .own .onm{margin-right:.15em;}
+.occ .own button{margin:0;padding:.15em .4em;font-size:.85em;line-height:1.1;
+min-width:1.9em;background:var(--btn2Bg);color:var(--btn2Fg);}
+.occ .own button:disabled{opacity:.3;}
+.occ .own button.rm{background:var(--dangBg);color:var(--dangFg);}
+/* What the reader will actually SAY. Not a hint: it is the answer to the
+   question the whole panel is asking, so it gets the page's foreground. */
+.occ .said{font-size:.85em;margin:.45em 0 .2em;color:var(--fg);
+border-left:3px solid var(--line2);padding-left:.6em;}
+.occ .said em{color:var(--muted);font-style:normal;}
 /* Injected by portal.c (setup mode only) */
 .btn-warn{background:var(--warnBg);color:var(--warnFg);}
 .btn-danger{background:var(--dangBg);color:var(--dangFg);}
@@ -131,12 +290,17 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
 </header>
 
 <div id="devstate"></div>
+<!-- The last tap, on every tab: the Bands tab says more, but someone standing
+     at the reader on the Trip tab should not have to go looking to see that
+     the tap registered, or which card it was. -->
+<div id="lasttap" class="hint" hidden></div>
 
 <!-- The device is asking for a person. Its own element rather than reusing
      #devstate: that one is transient ("busy", "can't reach it") and is cleared
      on the next good poll, whereas this stays until the cause is fixed. Sharing
      one banner meant whichever wrote last won, and a moment of lights would
      have wiped the only notice that needed reading. -->
+<div id="devnote" hidden>DEV DATE &mdash; the calendar thinks today is <span id="devtext"></span>. The real clock is unchanged, and a reboot ends it.</div>
 <div id="helpnote" hidden>
   <strong>&#9888; I need a hand</strong>
   <p id="helptext"></p>
@@ -145,17 +309,37 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
 
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="trip"  aria-selected="true">Trip</button>
+  <button type="button" data-tab="occ"   aria-selected="false">Occasions</button>
   <button type="button" data-tab="bands" aria-selected="false">Bands</button>
+  <button type="button" data-tab="people" aria-selected="false">People</button>
   <button type="button" data-tab="look"  aria-selected="false">Look &amp; sound</button>
+  <button type="button" data-tab="files" aria-selected="false">Storage</button>
   <button type="button" data-tab="adv"   aria-selected="false">Advanced</button>
 </nav>
 
 <form method="POST" action="/save" id="cfgform">
+<!-- Says "this is the whole form", so /save knows an absent checkbox means
+     unticked. Without it the handler cannot tell a browser leaving a box out
+     from a script that simply never mentioned it - and a one-field POST used to
+     switch off the countdown, the greeting and the LED order together. --><input type="hidden" name="form" value="config">
   <div class="panel" data-tab="trip">
     <h2>Countdown</h2>
-    <label>Trip date</label><input name="trip" type="date" value="{{DATE}}">
+    <label>First day</label><input name="trip" type="date" value="{{DATE}}">
+    <label>How many days</label>
+    <!-- Blank when nobody has said. Devices upgraded from 1.5.0 arrive that way
+         (there was no such setting), and a pre-filled 1 would have been the page
+         inventing an answer that looks exactly like a real one. -->
+    <input name="tdays" type="number" min="1" max="366" value="{{TRIPDAYS}}"
+           placeholder="not set yet">
+    <p class="hint">Counting the first day and the last. A trip from the 19th to
+    the 30th is 12. While you are there it says so, instead of counting down to
+    a day that has already arrived. Left empty, it counts the trip as a single
+    day and keeps asking.</p>
+    <label>Welcome home for (days)</label>
+    <input name="ttrail" type="number" min="0" max="60" value="{{TTRAIL}}">
+    <p class="hint">After the trip it says &ldquo;welcome home&rdquo; for this many days,
+    then moves on to the next occasion &mdash; a birthday, a holiday. 0 stops the day after.</p>
     <label class="chk"><input type="checkbox" name="notrip" id="notrip" {{NOTRIP}}>No trip planned yet</label>
-    <label class="chk"><input type="checkbox" name="taper" {{TAPER}}>Ease off when the trip is far away</label>
     <p class="hint">Weekly at first, then every day in the last month.</p>
   </div>
 
@@ -174,6 +358,7 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
     <p class="hint">Shown at the top of this page. The web address follows it,
     so renaming moves the device away from <b>{{HOST}}</b> to match the new name
     &mdash; give your computer a moment to notice.</p>
+    {{ALTNAMES}}
     <h2>LED layout</h2>
     <p class="hint">Set these to match how <em>this</em> unit is actually wired &mdash;
     every build differs and the same firmware runs on all of them. Changes apply
@@ -181,14 +366,20 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
     <div class="row">
       <div><label>Ring pixels</label><input name="ring" type="number" min="1" max="120" value="{{RING}}"></div>
       <div><label>Face pixels</label><input name="face" type="number" min="0" max="120" value="{{FACE}}"></div>
+      <div><label>Gap pixels</label><input name="gap" type="number" min="0" max="24" value="{{GAP}}"></div>
     </div>
+    <p class="hint"><b>Gap</b> is the spare pixels sitting between the ring and the
+    face &mdash; strand left over when the cut ran long. They are kept dark. Leave it
+    at 0 if the ring's last pixel and the face's first are next to each other.</p>
     <label class="chk"><input type="checkbox" name="ringfirst" {{RINGFIRST}}>Ring comes first in the chain</label>
     <h2>Network &amp; updates</h2>
     {{WIFI}}
+    {{WIFIDIAG}}
   </div>
 
   <div class="actions" id="actions">
     <button type="submit">Save</button>
+    <span class="hint" id="saveMsg" role="status"></span>
   </div>
 </form>
 
@@ -197,6 +388,31 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   {{ADMIN}}
   <p><button type="button" class="rowbtn" id="rebootBtn">&#8635; Reboot device</button>
   <span class="hint" id="rebootMsg"></span></p>
+
+  <h2 id="checknow">Check for updates now</h2>
+  <p class="hint">The reader looks for new sounds, calendar dates and firmware on
+  its own every six hours. These ask it to look straight away. <b>Packs &amp; feeds</b>
+  fetches any new or changed sounds and refreshes every calendar it follows.
+  <b>Firmware</b> asks the update server for a newer version (and brings the
+  sounds along); if there is one it installs it and restarts quietly.</p>
+  <p><button type="button" class="rowbtn" id="chkPacks">&#8681; Get new packs &amp; feeds</button>
+  <button type="button" class="rowbtn" id="chkFw">&#8681; Check for new firmware</button></p>
+  <p class="hint" id="chkMsg"></p>
+
+  <h2 id="clock">Clock</h2>
+  <p class="hint">The reader has no battery clock, and the internet doesn&rsquo;t
+  tell it which timezone it&rsquo;s in &mdash; so this phone offers both whenever
+  you open this page. When the reader can reach the internet it keeps its own
+  time and takes only the timezone; with no internet, this is how it knows the
+  date at all.</p>
+  <p><strong id="clockNow">&hellip;</strong> <span class="hint" id="clockSrc"></span></p>
+  <p>
+    <label for="tzSel">Timezone</label>
+    <select id="tzSel"></select>
+    <button type="button" class="rowbtn" id="clockBtn">Set from this device</button>
+    <span class="hint" id="clockMsg"></span>
+  </p>
+  <p class="hint" id="tzWarn" hidden></p>
 
   <h2 id="backup">Backup</h2>
   <p class="hint">Saves your trip, your occasions, every band&rsquo;s name and sound,
@@ -218,6 +434,119 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   <div id="bandgrid" class="bandgrid"></div>
 </div>
 
+<div class="panel" data-tab="occ" hidden>
+  <h2>Occasions</h2>
+  <p class="hint">Every countdown this reader knows about. The trip is here too,
+  but it is set on the Trip tab &mdash; it is a device setting rather than a
+  record, so there is only one place to change it.</p>
+  <div class="occview" id="occview" role="group" aria-label="How to show them">
+    <button type="button" data-v="list" aria-pressed="true">List</button><button type="button" data-v="timeline" aria-pressed="false">Timeline</button><button type="button" data-v="month" aria-pressed="false">Month</button>
+  </div>
+  <div id="occcal" hidden></div>
+  <div id="occseasons" class="occ" hidden></div>
+  <div id="occgrid"></div>
+
+  <div class="occ">
+    <div class="row"><label for="newoid">Short name</label>
+      <input id="newoid" placeholder="halloween" maxlength="15" autocomplete="off"></div>
+    <div class="row"><label for="newolabel">Called</label>
+      <input id="newolabel" placeholder="Halloween" maxlength="31" autocomplete="off"></div>
+    <div class="row"><label for="newodate">Date</label>
+      <input id="newodate" placeholder="10-31" maxlength="10" autocomplete="off"></div>
+    <div class="row"><label for="newolead">Starts talking</label>
+      <input id="newolead" type="number" min="0" max="3650" value="21"></div>
+    <p class="hint" id="occerr">A date like <b>10-31</b> comes round every year.
+    <b>2027-01-19</b> happens once. &ldquo;Starts talking&rdquo; is how many days
+    before it wakes up &mdash; 0 means it counts all year round.</p>
+    <button type="button" class="rowbtn" id="addoBtn">Add occasion</button>
+  </div>
+
+  <h2>Feeds</h2>
+  <p class="hint">A calendar somebody else keeps, that this reader follows. Dates
+  pushed this way can be changed without anyone here touching the device
+  &mdash; useful when the reader lives in another house.</p>
+  <div id="feedgrid"></div>
+
+  <div class="occ">
+    <div class="row"><label for="newfid">Short name</label>
+      <input id="newfid" placeholder="keene-family" maxlength="23" autocomplete="off"></div>
+    <div class="row"><label for="newfurl">Address</label>
+      <input id="newfurl" placeholder="https://&hellip;" maxlength="128" autocomplete="off"></div>
+    <div class="row"><label for="newflabel">Called</label>
+      <input id="newflabel" placeholder="Our family dates" maxlength="31" autocomplete="off"></div>
+    <div class="row"><label for="newfkind">Allowed to</label>
+      <select id="newfkind">
+        <option value="">choose&hellip;</option>
+        <option value="public">offer dates only</option>
+        <option value="manage">offer dates, and add people here</option>
+      </select></div>
+    <p class="hint" id="feederr"><b>Offer dates only</b> is right for a stranger&rsquo;s
+    calendar &mdash; holidays, school terms. <b>Add people here</b> hands the
+    publisher your household: they can put names on this reader. Only pick it for
+    a calendar you keep yourself.</p>
+    <button type="button" class="rowbtn" id="addfBtn">Subscribe</button>
+  </div>
+</div>
+
+<div class="panel" data-tab="people" hidden>
+  <h2>People</h2>
+  <p class="hint">Who the reader can name. A card set to somebody hears
+  &ldquo;your birthday&rdquo;; everyone else hears &ldquo;Joe&rsquo;s birthday&rdquo;.
+  This stays on the device &mdash; it is never uploaded anywhere.</p>
+  <div id="pergrid"></div>
+  <div class="per">
+    <div class="row"><label for="newpid">Short name</label>
+      <input id="newpid" placeholder="joe" maxlength="15" autocomplete="off"></div>
+    <div class="row"><label for="newplabel">Full name</label>
+      <input id="newplabel" placeholder="Joe" maxlength="31" autocomplete="off"></div>
+    <p class="hint" id="pererr">Short name: lower-case letters, digits or dashes. It is what
+    recordings are filed under, so keep it simple.</p>
+    <button type="button" class="rowbtn" id="addpBtn">Add person</button>
+  </div>
+</div>
+
+<div class="panel" data-tab="files" hidden>
+  <h2>Storage</h2>
+  <div class="occview" id="fsview" role="group" aria-label="How to show storage">
+    <button type="button" data-v="packs" aria-pressed="true">Packs</button><button type="button" data-v="folders" aria-pressed="false">Files</button>
+  </div>
+  <div id="fspacks"><span class="hint">Loading&hellip;</span></div>
+  <div id="fsupkeep">
+  <h2>Tidy up</h2>
+  <p class="hint" id="upkInfo">Checking what can be tidied&hellip;</p>
+  <p><button type="button" id="upkClean" disabled>Clean up storage</button>
+  <button type="button" id="upkFetch">Fetch missing</button></p>
+  <p class="hint" id="upkMsg"></p>
+  <p class="hint"><b>Clean up</b> deletes pack files that no installed pack lists any more and
+  empties the recycle bin. System clips, your recordings outside the bin, and what 1.5.0 left
+  behind are never touched. <b>Fetch missing</b> checks every pack file against the pack and
+  downloads anything missing or damaged.</p>
+  <div id="upkV1" hidden>
+  <h2>What 1.5.0 left</h2>
+  <p class="hint" id="v1Info"></p>
+  <p><button type="button" id="v1Btn" class="btn-warn" disabled>Remove 1.5.0 files</button></p>
+  <p class="hint">The old version&rsquo;s prompts, countdown lines and tap sounds are still on
+  the reader. This version doesn&rsquo;t use them, but they are what lets it <b>go back to
+  1.5.0</b> if this version ever fails: 1.5.0 has nothing else to speak from. Remove them
+  once this version has been running happily. The button waits until this version has
+  confirmed itself and has its own copy of every clip the old ones stand in for.</p>
+  </div>
+  </div>
+  <div id="fsfolders" hidden>
+  <p class="hint">Everything on the reader, one folder at a time. <b>my</b> holds what
+  was recorded here: moving something to the bin can be undone until the bin is
+  emptied, and a new recording that needs room clears the oldest things in the bin
+  first. Pack and system clips can&rsquo;t be deleted here &mdash; the next update
+  would bring them back. If one is a leftover this reader no longer needs, flag it
+  to mark it for clearing off this reader.</p>
+  <div class="fsbar"><span id="fscrumb"></span><span id="fstools"></span></div>
+  <p class="hint" id="fsmsg"></p>
+  <div id="fslist"></div>
+  <h2>Leftovers flagged for clearing</h2>
+  <div id="fsflags"></div>
+  </div>
+</div>
+
 <p><small>Firmware {{FWVER}} &middot; device {{DEVID}}</small></p>
 </div>
 <script>
@@ -234,28 +563,453 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   };
 })();
 
+// --- Save, in place ---------------------------------------------------------
+// The form still posts to /save, but by fetch, so saving the trip length (or
+// anything else on Trip, Look & sound or Advanced) no longer swaps the whole
+// page for a black "Saved" screen and a Back link. Nothing here needs a reboot
+// in normal mode - /save applies everything live - and the device says so
+// with X-MM-Saved: inline. In setup mode it answers with the hand-off page
+// and reboots onto the new Wi-Fi, so that answer is shown exactly as before.
+(function(){
+  var form=document.getElementById('cfgform'), msg=document.getElementById('saveMsg');
+  if(!form||!window.fetch||!window.FormData||!window.URLSearchParams) return;  // plain post still works
+  var btn=form.querySelector('button[type="submit"]'), t=null;
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    if(btn) btn.disabled=true;
+    clearTimeout(t); msg.textContent='Saving\u2026';
+    fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+                   body:new URLSearchParams(new FormData(form)).toString()})
+      .then(function(r){
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        if(r.headers.get('X-MM-Saved')!=='inline')
+          return r.text().then(function(h){ document.open(); document.write(h); document.close(); });
+        msg.textContent='\u2705 Saved';
+        t=setTimeout(function(){ msg.textContent=''; },4000);
+      })
+      .catch(function(err){ msg.textContent='Could not save: '+err.message; })
+      .then(function(){ if(btn) btn.disabled=false; });
+  });
+})();
+
 // --- tabs ----------------------------------------------------------------
 (function(){
   var nav=document.getElementById('tabs'), form=document.getElementById('cfgform');
-  function show(name){
+  // THE ADDRESS IS THE STATE. Each tab is #name, so a tab can be bookmarked or
+  // shared and Back walks through where you have been. The Occasions tab adds
+  // its view: #occ/timeline, #occ/month/2027-03 (see occRoute below).
+  function show(name, fromHash){
     [].forEach.call(document.querySelectorAll('.panel'),function(p){
       p.hidden = p.getAttribute('data-tab')!==name; });
     [].forEach.call(nav.children,function(b){
       b.setAttribute('aria-selected', String(b.getAttribute('data-tab')===name)); });
-    // Save belongs to the form panels; hide it when Bands is showing.
-    form.hidden = (name==='bands');
+    // Save belongs to the form panels, so it is shown exactly when this tab has
+    // one. Asked of the DOM rather than kept as a list of tab names: the list
+    // was 'bands' alone, so People already showed a Save button that saved
+    // nothing on that tab, and Occasions would have been the second one.
+    form.hidden = !form.querySelector('.panel[data-tab="'+name+'"]');
     try{ localStorage.setItem('mm-tab',name); }catch(e){}
+    if(!fromHash && location.hash.slice(1).split('/')[0]!==name) location.hash=name;
   }
+  function tabOf(h){ var t=(h||'').replace(/^#/,'').split('/')[0]; return (t&&nav.querySelector('[data-tab="'+t+'"]'))?t:null; }
   nav.onclick=function(e){ var b=e.target.closest('button'); if(b) show(b.getAttribute('data-tab')); };
+  window.addEventListener('hashchange',function(){
+    var t=tabOf(location.hash); if(t) show(t,true);
+    if(window.mmOccRoute) window.mmOccRoute();
+  });
   // Published on purpose: the "I need a hand" notice sits outside the tabs and
   // has to be able to send you to the Backup section, which lives inside one.
   // One deliberate export beats another block reaching in and re-implementing
   // the panel/aria/localStorage bookkeeping slightly differently.
   window.mmShowTab = show;
-  var start='trip';
-  try{ var s=localStorage.getItem('mm-tab');
-       if(s&&nav.querySelector('[data-tab="'+s+'"]')) start=s; }catch(e){}
-  show(start);
+  // A bookmark wins over the last tab you happened to be on.
+  var start=tabOf(location.hash);
+  if(!start){
+    start='trip';
+    try{ var s=localStorage.getItem('mm-tab');
+         if(s&&nav.querySelector('[data-tab="'+s+'"]')) start=s; }catch(e){}
+  }
+  show(start, !!tabOf(location.hash));
+})();
+
+// --- storage, by purpose ----------------------------------------------------
+// The Packs view: what each pak/<n> IS (its own pack.json: label, kind, voice,
+// summary, sets), how big it is, where packs come from, and the rest of the
+// partition grouped the way a person thinks about it. Files is the folder view.
+// Address: #files/packs (the default) or #files/folders.
+(function(){
+  var box=document.getElementById('fspacks'), folders=document.getElementById('fsfolders'),
+      seg=document.getElementById('fsview');
+  var COLORS=['#d9822b','#3b82c4','#8e5bd1','#2f9e6b','#c24b6a','#b59b1f','#4aa3a3','#7a6a5a'];
+  var view='packs';
+  function e(x){ return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mb(b){ return b>=1048576?(b/1048576).toFixed(2)+' MB':Math.round(b/1024)+' KB'; }
+  function kindText(k){ return k==='voice'?'Voice':k==='cues'||k==='cue'?'Tap sounds':(k||'Pack'); }
+  // Which pack cards are open, so the background re-measure does not shut them.
+  var openPk={};
+  function n1(n,one,many){ return n+' '+(n===1?one:many); }
+  // The one-line answer on the closed card: what this pack actually holds.
+  function pkNorm(P){ ['names','cues','common','sets','other'].forEach(function(k){ var o=P[k]=P[k]||{}; o.bytes=o.bytes||0; o.files=o.files||0; o.clips=o.clips||0; }); P.names.people=P.names.people||0; return P; }
+  function pkCounts(P){
+    pkNorm(P);
+    var c=[], cues=P.cues||{}, nm=P.names||{}, spoken=(P.common||{}).clips+(P.sets||{}).clips;
+    if(cues.clips) c.push(n1(cues.clips,'tap sound','tap sounds'));
+    if(nm.clips) c.push(n1(nm.people,'name','names')+' <span class="pkm">('+n1(nm.clips,'clip','clips')+')</span>');
+    if(spoken) c.push(n1(spoken,'spoken line','spoken lines'));
+    return c.join(' &middot; ')||'<span class="pkm">No clips</span>';
+  }
+  // Opened: what the whole pack shares versus what belongs to one set, and the
+  // system clips every pack leans on.
+  function pkBreak(p,P,sysA){
+    pkNorm(P);
+    function row(label,o,what){ return o&&o.files?'<tr><td>'+label+'</td><td>'+what+'</td><td class="num">'+mb(o.bytes)+'</td></tr>':''; }
+    var shared=['names','cues','common'].reduce(function(t,k){ return t+((P[k]||{}).bytes||0); },0);
+    var r='<table class="pkbreak"><tbody>';
+    var sh=row('Names',P.names,n1((P.names||{}).people||0,'person','people')+', '+n1(P.names.clips,'clip','clips'))
+      +row('Tap sounds',P.cues,n1(P.cues.clips,'clip','clips'))
+      +row('Common lines',P.common,n1(P.common.clips,'line','lines')+' <span class="pkm">(numbers, &ldquo;until&rdquo;, tails&hellip;)</span>');
+    var ss=(P.set||[]);
+    if(sh) r+='<tr><th colspan="3">'+(ss.length?'Shared by every set in this pack':'In this pack')+' &mdash; '+mb(shared)+'</th></tr>'+sh;
+    var bySet={}; (p.sets||[]).forEach(function(t){ if(t.n!=null) bySet[t.n]=t; });
+    if(ss.length){
+      r+='<tr><th colspan="3">Just for one set &mdash; '+mb((P.sets||{}).bytes||0)+'</th></tr>';
+      ss.forEach(function(x){ var t=bySet[x.n]||{};
+        r+=row((t.icon?e(t.icon)+' ':'')+e(t.label||t.id||('set/'+x.n)),x,n1(x.clips,'line','lines')); });
+    }
+    if((P.other||{}).files) r+='<tr><th colspan="3">Pack settings</th></tr>'+row('pack.json and friends',P.other,n1(P.other.files,'file','files'));
+    r+='</tbody></table>';
+    if(sysA) r+='<p class="pkm">Every pack also leans on the system clips (numbers, prompts, the chime): '+mb(sysA.bytes)+' in sys/, counted once for all packs.</p>';
+    return r;
+  }
+  function render(d){
+    var total=d.total||0, used=d.used||0, segs=[], h='';
+    var sized=(d.packs||[]).every(function(p){ return p.bytes!=null; });
+    (d.packs||[]).forEach(function(p,i){ segs.push({label:p.label||p.id||('pak/'+p.num),bytes:p.bytes||0,c:COLORS[i%COLORS.length]}); });
+    var ac={sys:'#8a8a8a',my:'#e0b400',www:'#5f7f9f',legacy:'#b07a5a'};
+    (d.areas||[]).forEach(function(a){ segs.push({label:a.what,bytes:a.bytes,c:ac[a.dir]||'#999'}); });
+    if(!sized) h+='<p class="hint">Measuring sizes&hellip; (a few seconds &mdash; the reader counts every file)</p>';
+    if(total&&sized){
+      var free=Math.max(0,total-used);
+      h+='<div class="pkbar" title="'+mb(used)+' used of '+mb(total)+'">'
+        +segs.map(function(x){ return '<span style="width:'+(x.bytes/total*100).toFixed(2)+'%;background:'+x.c+'" title="'+e(x.label)+' - '+mb(x.bytes)+'"></span>'; }).join('')
+        +'</div><div class="pklegend">'
+        +segs.map(function(x){ return '<span><i style="background:'+x.c+'"></i>'+e(x.label)+' '+mb(x.bytes)+'</span>'; }).join('')
+        +'<span><i style="background:transparent;border:1px solid currentColor"></i>Free '+mb(free)+'</span></div>';
+    }
+    var src=d.source||{};
+    h+='<p class="hint">'+(src.url?'Packs arrive from <b>'+e(src.url)+'</b>'+(src.version?', last applied version <b>'+e(src.version)+'</b>':', not fully applied yet')+'.':'No pack address set &mdash; packs only change by a reflash.')+'</p>';
+    var sysA=(d.areas||[]).filter(function(a){ return a.dir==='sys'; })[0];
+    (d.packs||[]).forEach(function(p,i){
+      var sets=(p.sets||[]).map(function(t){ return (t.icon?e(t.icon)+' ':'')+e(t.label||t.id)+(t.blurb?' <span class="pkm">&mdash; '+e(t.blurb)+'</span>':''); });
+      var P=p.parts, open=openPk[p.num]?' open':'';
+      h+='<details class="pkcard" data-num="'+p.num+'"'+open+' style="border-left:.35em solid '+COLORS[i%COLORS.length]+'"><summary>'
+        +'<div class="pkh"><b>'+e(p.label||p.id||('Pack '+p.num))+'</b><span class="pkm">'+(p.bytes!=null?mb(p.bytes)+' &middot; '+p.files+' files':'&hellip;')+'</span></div>'
+        +(P?'<div class="pkcount">'+pkCounts(P)+'</div>':'')
+        +'</summary>'
+        +'<div class="pkm">'+e(kindText(p.kind))+(p.voice?' &middot; voice: '+e(p.voice):'')+(p.occasion_only?' &middot; plays only during its occasion':'')+' &middot; <code>pak/'+p.num+'</code>'+(p.id?' &middot; <code>'+e(p.id)+'</code>':'')+'</div>'
+        +(p.summary?'<div>'+e(p.summary)+'</div>':'')
+        +(P?pkBreak(p,P,sysA):'')
+        +(sets.length&&!(P&&(P.set||[]).length)?'<div class="pksets">'+sets.join('<br>')+'</div>':'')
+        +'</details>';
+    });
+    if(!(d.packs||[]).length) h+='<p class="hint">No packs installed.</p>';
+    h+='<p><button type="button" class="pkre">Measure again</button></p>';
+    box.innerHTML=h;
+    box.querySelector('.pkre').onclick=function(){ load(true); };
+    [].forEach.call(box.querySelectorAll('details.pkcard'),function(dd){ dd.addEventListener('toggle',function(){ openPk[dd.getAttribute('data-num')]=dd.open; }); });
+    // Sizes arrive from a background count; ask again until they are in.
+    clearTimeout(poll);
+    if((!sized||d.sizing)&&view==='packs'&&!box.hidden) poll=setTimeout(function(){ load(false,true); },2500);
+  }
+  var poll=null;
+  // Tidy up: GET /api/storage says what a clean-up would remove and whether a
+  // job is running; the buttons start one and this polls until it is done.
+  var upTimer=null, upInfo=document.getElementById('upkInfo'), upMsg=document.getElementById('upkMsg'),
+      upClean=document.getElementById('upkClean'), upFetch=document.getElementById('upkFetch'), upRan=false,
+      upOver=false, upLo={};
+  var v1Box=document.getElementById('upkV1'), v1Info=document.getElementById('v1Info'), v1Btn=document.getElementById('v1Btn');
+  var JOB={removev1:'Removing what 1.5.0 left',check:'Checking what can be tidied',cleanup:'Cleaning up &mdash; a minute or two',cleanall:'Removing every leftover &mdash; a minute or two',fetch:'Fetching missing files &mdash; can take a few minutes'};
+  function upkeep(){
+    clearTimeout(upTimer);
+    fetch('/api/storage',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+      if(d.checked){
+        var lo=d.leftovers||{}, rt=d.retired||{}, bn=d.bin||{};
+        var gone=(lo.files||0)+(rt.files||0), gb=(lo.bytes||0)+(rt.bytes||0);
+        upInfo.innerHTML=(gone?n1(gone,'leftover pack file','leftover pack files')+' ('+mb(gb)+') that no pack lists any more':'No leftover pack files')
+          +' &middot; recycle bin: '+(bn.files?n1(bn.files,'item','items')+' ('+mb(bn.bytes)+')':'empty')
+          +' &middot; '+(d.missing?'<b>'+n1(d.missing,'pack file','pack files')+' missing</b>':'nothing missing')+'.';
+        upClean.disabled=d.busy||!(gone||bn.files);
+        // The counts on the buttons themselves, so the number is where the decision is.
+        var cn=gone+(bn.files||0);
+        // Over the quarter cap the ordinary clean-up would stop short of the
+        // leftovers, so the button says that up front rather than promising a
+        // number, and pressing it asks before removing them anyway.
+        upOver=!!lo.over; upLo=lo;
+        upClean.textContent=upOver
+          ? 'Clean up storage ('+n1(lo.files,'leftover','leftovers')+', '+mb(lo.bytes)+' \u2014 too many to remove without asking)'
+          : 'Clean up storage'+(cn?' ('+n1(cn,'file','files')+', '+mb(gb+(bn.bytes||0))+')':'');
+        upFetch.textContent='Fetch missing'+(d.missing?' ('+n1(d.missing,'file','files')+')':'');
+        upClean.dataset.what=(gone?n1(gone,'leftover pack file','leftover pack files')+' ('+mb(gb)+')':'')
+          +(gone&&bn.files?' and ':'')+(bn.files?n1(bn.files,'item','items')+' in the recycle bin':'');
+      }
+      // What 1.5.0 left: shown only while there is some.
+      var v1=d.v1;
+      if(v1){
+        v1Box.hidden=!v1.files;
+        v1Info.innerHTML=n1(v1.files,'file','files')+' ('+mb(v1.bytes)+') in Program/, cd/ and the top folder. '
+          +(!v1.confirmed?'<b>Not yet:</b> this version has not confirmed itself, so the reader may still need to go back to 1.5.0.'
+           :v1.nneeds?'<b>Not yet:</b> '+n1(v1.nneeds,'clip','clips')+' this version needs '+(v1.nneeds>1?'are':'is')+' missing and the old copies stand in ('+e(v1.needs.join(', '))+(v1.nneeds>v1.needs.length?', &hellip;':'')+'). Fetch missing first.'
+           :'This version has everything it needs without them.');
+        v1Btn.textContent='Remove 1.5.0 files ('+n1(v1.files,'file','files')+', '+mb(v1.bytes)+')';
+        v1Btn.disabled=d.busy||d.syncing||!v1.ready;
+        v1Btn.dataset.what=n1(v1.files,'file','files')+' ('+mb(v1.bytes)+')';
+      }
+      // The pressed button says it is working, with the seconds so far.
+      var BUSY={cleanup:[upClean,'Cleaning up'],cleanall:[upClean,'Removing'],fetch:[upFetch,'Fetching'],removev1:[v1Btn,'Removing 1.5.0 files']}[d.busy?d.job:''];
+      if(BUSY) BUSY[0].textContent=BUSY[1]+'\u2026'+(d.secs!=null?' ('+d.secs+' s)':'');
+      var hold=d.busy||d.syncing;
+      upFetch.disabled=hold; if(hold) upClean.disabled=v1Btn.disabled=true;
+      if(d.busy) upMsg.innerHTML=JOB[d.job]+(d.stage?': '+e(d.stage):'')+'&hellip;'+(d.secs!=null?' <span class="pkm">('+d.secs+' s)</span>':'');
+      else if(d.syncing) upMsg.innerHTML='The reader is syncing its packs &mdash; the buttons come back when it finishes&hellip;';
+      else if(d.last) upMsg.textContent=d.last.msg;
+      else upMsg.innerHTML='';
+      // A finished clean-up or fetch changes the sizes above.
+      if(!d.busy&&upRan){ upRan=false; load(true,true); }
+      if((hold||!d.checked)&&view==='packs'&&!box.hidden) upTimer=setTimeout(upkeep,2000);
+    }).catch(function(){ upInfo.textContent='Could not reach the device.'; });
+  }
+  function upStart(action,extra){
+    upRan=true;
+    // Off at once, not at the next poll: a second click must not even ask. The
+    // device refuses a second job anyway (409), and a reload sees "busy" and
+    // keeps both buttons off until the job is done.
+    upClean.disabled=upFetch.disabled=v1Btn.disabled=true;
+    (action==='fetch'?upFetch:action==='removev1'?v1Btn:upClean).textContent=({cleanup:'Cleaning up',cleanall:'Removing',fetch:'Fetching',removev1:'Removing 1.5.0 files'})[action]+'\u2026';
+    upMsg.innerHTML=JOB[action]+'&hellip;';
+    fetch('/api/storage',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+action+(extra||'')})
+      .then(function(r){ return r.json(); }).then(function(j){ if(j.error) upMsg.textContent=j.error; setTimeout(upkeep,j.error?0:800); })
+      .catch(function(){ upMsg.textContent='Could not reach the device.'; });
+  }
+  upClean.onclick=function(){
+    if(upOver){
+      if(!confirm(n1(upLo.files,'leftover pack file','leftover pack files')+' ('+mb(upLo.bytes)+') is more than one clean-up removes on its own (up to '+upLo.cap+').'
+        +' That can mean the reader\'s record is wrong rather than that the files are unneeded - the Folders view marks each one.'
+        +'\n\nRemove all of them anyway, and empty the recycle bin? This deletes them for good.')) return;
+      upStart('cleanall');
+      return;
+    }
+    if(!confirm('Delete '+upClean.dataset.what+' for good? Recordings in the bin cannot be brought back after this.')) return;
+    upStart('cleanup');
+  };
+  upFetch.onclick=function(){ upStart('fetch'); };
+  v1Btn.onclick=function(){
+    var t=prompt('This deletes '+v1Btn.dataset.what+' that 1.5.0 left, for good.\n\n'
+      +'After this the reader can NOT go back to 1.5.0: if this version ever had to roll back, the old one would have no voice at all.'
+      +' Only do this once this version has been running happily.\n\nType remove to go ahead.');
+    if(t===null) return;
+    if(t.trim().toLowerCase()!=='remove'){ upMsg.textContent='Nothing removed: that was not the word remove.'; return; }
+    upStart('removev1','&confirm=remove');
+  };
+  function load(fresh,quiet){
+    if(!quiet) box.innerHTML='<span class="hint">Loading&hellip;</span>';
+    fetch('/api/packs'+(fresh?'?fresh=1':''),{cache:'no-store'}).then(function(r){ return r.json(); }).then(render)
+      .catch(function(){ box.innerHTML='<span class="hint">Could not reach the device.</span>'; });
+  }
+  function setView(v, fromHash){
+    view=(v==='folders')?'folders':'packs';
+    box.hidden=view!=='packs'; folders.hidden=view!=='folders';
+    document.getElementById('fsupkeep').hidden=view!=='packs';
+    if(view==='packs') upkeep();
+    [].forEach.call(seg.querySelectorAll('button'),function(b){ b.setAttribute('aria-pressed',String(b.getAttribute('data-v')===view)); });
+    if(view==='packs') load();
+    var want='files/'+view;
+    if(!fromHash && location.hash.slice(1).split('/')[0]==='files' && location.hash.slice(1)!==want) location.hash=want;
+  }
+  seg.onclick=function(ev){ var b=ev.target.closest('button'); if(b) setView(b.getAttribute('data-v')); };
+  function route(){ var p=location.hash.slice(1).split('/'); if(p[0]==='files') setView(p[1]||view,true); }
+  window.addEventListener('hashchange',route);
+  // Load when the tab is opened, not on every page load.
+  document.getElementById('tabs').addEventListener('click',function(ev){
+    var b=ev.target.closest('button'); if(b&&b.getAttribute('data-tab')==='files') setView(view,true);
+  });
+  if(location.hash.slice(1).split('/')[0]==='files') route();
+  else if(!document.querySelector('.panel[data-tab="files"]').hidden) setView(view,true);
+})();
+
+// --- storage --------------------------------------------------------------
+// What is on the reader's storage, one folder at a time. THE DEVICE DECIDES
+// EVERY PERMISSION: each entry says whether it can be played, deleted, flagged
+// or restored, and this only offers what the entry says. It never works out a
+// rule of its own, so it cannot disagree with the device about what is safe.
+// Its own IIFE with its own two small helpers, because nothing else on the page
+// needs this state and nothing here needs the band manager's.
+(function(){
+  var list=document.getElementById('fslist'), crumb=document.getElementById('fscrumb'),
+      tools=document.getElementById('fstools'), msg=document.getElementById('fsmsg'),
+      flagsEl=document.getElementById('fsflags'), panel=document.querySelector('.panel[data-tab="files"]');
+  var BIN='my/.bin', cur='', player=null, loaded=false, showHidden=false;
+  try{ showHidden=localStorage.getItem('mm-fs-hidden')==='1'; }catch(e){}
+  // HIDDEN IS PRESENTATION ONLY. The device lists everything and still decides
+  // what may be removed - sys/ stays read-only even when shown (Ben's call).
+  // These are the places where a stray tap can break the reader itself: its
+  // fallback clips, the page you are reading, the install record the leftover
+  // check depends on, and dot folders. The bin has its own button.
+  function isHidden(path){
+    if(!path) return false;
+    var top=path.split('/')[0];
+    return top==='sys'||top==='www'||path==='installed.json'||
+      path.split('/').some(function(s){ return s.charAt(0)==='.'; });
+  }
+  function inBinTree(path){ return path===BIN||path.indexOf(BIN+'/')===0; }
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function enc(o){return Object.keys(o).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(o[k]);}).join('&');}
+  function size(n){ return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB'; }
+  function say(t){ msg.textContent=t||''; }
+  // Every file route fails as {"ok":false,"error":"<sentence>"}, and the
+  // sentence is written for the person holding the phone - so it is shown as
+  // it came rather than replaced with something vaguer.
+  function call(u,opt){
+    return fetch(u,opt).then(function(r){ return r.json().catch(function(){ return {ok:false,error:'HTTP '+r.status}; }); })
+      .then(function(j){ if(!j||j.ok===false) throw new Error((j&&j.error)||'That did not work.'); return j; });
+  }
+  function post(u,o){ return call(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:enc(o)}); }
+
+  function open(dir){
+    cur=dir; list.innerHTML='<span class="hint">Loading&hellip;</span>';
+    renderBar(); fetchAll(0,[]);
+  }
+  // Pages until the device says there are no more: a pack folder is a few
+  // hundred entries, and a list that silently stopped at the first page would
+  // look exactly like a folder that had nothing else in it.
+  function fetchAll(offset,acc){
+    call('/api/files?'+enc({dir:cur,offset:offset,limit:200})).then(function(d){
+      acc=acc.concat(d.entries||[]);
+      if(d.next!=null) return fetchAll(d.next,acc);
+      render(acc);
+    }).catch(function(e){ list.innerHTML=''; say(e.message); });
+  }
+
+  function renderBar(){
+    var h='<a href="#" data-d="">storage</a>', p='';
+    (cur?cur.split('/'):[]).forEach(function(s){
+      p=p?p+'/'+s:s;
+      h+=' / <a href="#" data-d="'+esc(p)+'">'+esc(s==='.bin'?'recycle bin':s)+'</a>';
+    });
+    crumb.innerHTML=h;
+    tools.innerHTML=(cur===BIN
+      ? '<button type="button" class="del" id="fsEmpty">Empty the bin</button>'
+      : '<button type="button" id="fsBin">Recycle bin</button>')
+      +'<label class="fshid" title="System clips, this page and the install record. Removing the wrong one can break the reader.">'
+      +'<input type="checkbox" id="fsHid"'+(showHidden?' checked':'')+'> Show hidden files</label>';
+    document.getElementById('fsHid').onchange=function(e){
+      showHidden=e.target.checked;
+      try{ localStorage.setItem('mm-fs-hidden',showHidden?'1':''); }catch(x){}
+      say('');
+      // Hiding again from inside a hidden folder would leave you standing in a
+      // place the list now says is not there - so step back out to the top.
+      open(!showHidden&&isHidden(cur)&&!inBinTree(cur)?'':cur);
+    };
+    var eb=document.getElementById('fsEmpty'), bb=document.getElementById('fsBin');
+    if(bb) bb.onclick=function(){ say(''); open(BIN); };
+    if(eb) eb.onclick=function(){
+      if(!confirm('Delete everything in the bin for good? This cannot be undone.')) return;
+      post('/api/file/bin',{action:'empty'}).then(function(j){
+        say(j.removed+' item(s) deleted for good.'); open(BIN);
+      }).catch(function(e){ say(e.message); });
+    };
+  }
+  crumb.onclick=function(e){
+    var a=e.target.closest('a'); if(!a) return;
+    e.preventDefault(); say(''); open(a.getAttribute('data-d'));
+  };
+
+  function play(path){
+    if(player) player.pause();
+    player=new Audio('/api/file?'+enc({path:path}));
+    player.play().catch(function(){ say('This browser could not play that file.'); });
+  }
+
+  function render(entries){
+    // LittleFS hands entries back in its own order. Folders first, then by name.
+    entries.sort(function(a,b){ return (b.dir?1:0)-(a.dir?1:0) || (a.name<b.name?-1:a.name>b.name?1:0); });
+    var inBin=cur===BIN, hiddenCount=0;
+    entries=entries.filter(function(en){
+      var hid=!inBinTree(cur)&&isHidden(cur?cur+'/'+en.name:en.name);
+      if(hid&&!showHidden){ hiddenCount++; return false; }
+      en.hid=hid; return true;
+    });
+    if(!entries.length){
+      list.innerHTML='<span class="hint">'+(inBin?'The bin is empty.':hiddenCount?'Nothing shown &mdash; '+hiddenCount+' hidden item(s).':'Nothing here.')+'</span>';
+      return;
+    }
+    list.innerHTML='';
+    entries.forEach(function(en){
+      var path=cur?cur+'/'+en.name:en.name, row=document.createElement('div');
+      row.className='fsrow'+(en.hid?' hid':'');
+      if(en.dir){
+        // my/ lists the bin's dot-directory; call it what the breadcrumb calls it.
+        row.innerHTML='<a href="#" class="fsname">&#128193; '+esc(path===BIN?'recycle bin':en.name)+'</a>';
+        row.querySelector('a').onclick=function(e){ e.preventDefault(); say(''); open(path); };
+        list.appendChild(row); return;
+      }
+      // In the bin the useful name is where it came from, not its bin id.
+      var h='<span class="fsname">'+esc(inBin&&en.from?en.from:en.name)
+        +(inBin&&!en.from?' <span class="hint">(origin unknown)</span>':'')
+        // The device works "leftover" out on every listing, so a file a pack
+        // starts listing again loses the label straight away.
+        +(en.leftover===true?' <span class="fsleft" title="No installed pack lists this file, so an update won&rsquo;t bring it back. It can go to the recycle bin.">leftover</span>':'')
+        +'</span>'
+        +'<span class="fssize">'+size(en.size||0)+'</span>';
+      if(en.play) h+='<button type="button" class="f-play" title="Play in this browser">&#9654;</button>';
+      if(typeof en.flagged==='boolean')
+        h+='<button type="button" class="f-flag'+(en.flagged?' on':'')+'">'+(en.flagged?'Flagged &#10003;':'Flag for removal')+'</button>';
+      if(inBin&&en.restore) h+='<button type="button" class="f-restore">Restore</button>';
+      if(en.delete) h+='<button type="button" class="del f-del">'+(inBin?'Delete for good':'Move to bin')+'</button>';
+      row.innerHTML=h;
+
+      var b;
+      if((b=row.querySelector('.f-play'))) b.onclick=function(){ play(path); };
+      if((b=row.querySelector('.f-flag'))) b.onclick=function(){
+        post('/api/file/flag',{path:path,on:en.flagged?0:1}).then(function(){ open(cur); loadFlags(); })
+          .catch(function(e){ say(e.message); });
+      };
+      if((b=row.querySelector('.f-restore'))) b.onclick=function(){
+        post('/api/file/bin',{action:'restore',id:en.name}).then(function(j){ say('Restored to '+j.path+'.'); open(cur); })
+          .catch(function(e){ say(e.message); });
+      };
+      if((b=row.querySelector('.f-del'))) b.onclick=function(){
+        if(inBin&&!confirm('Delete '+(en.from||en.name)+' for good? This cannot be undone.')) return;
+        post('/api/file/delete',{path:path}).then(function(j){
+          say(j.binned?'Moved to the bin — restore it from there if that was a mistake.':'Deleted for good.');
+          open(cur);
+        }).catch(function(e){ say(e.message); });
+      };
+      list.appendChild(row);
+    });
+  }
+
+  function loadFlags(){
+    call('/api/files?flags=1').then(function(d){
+      var f=d.flags||[];
+      if(!f.length){ flagsEl.innerHTML='<span class="hint">Nothing flagged. Flag a leftover pack or system clip above to mark it for clearing off this reader.</span>'; return; }
+      flagsEl.innerHTML='';
+      f.forEach(function(p){
+        var row=document.createElement('div'); row.className='fsrow';
+        row.innerHTML='<span class="fsname">'+esc(p)+'</span><button type="button">Unflag</button>';
+        row.querySelector('button').onclick=function(){
+          post('/api/file/flag',{path:p,on:0}).then(function(){ loadFlags(); open(cur); })
+            .catch(function(e){ say(e.message); });
+        };
+        flagsEl.appendChild(row);
+      });
+    }).catch(function(e){ flagsEl.innerHTML=''; say(e.message); });
+  }
+
+  // Loaded the first time the tab is actually showing, not on every page load:
+  // listing storage is the device's work, and most visits never open this tab.
+  function ensure(){ if(loaded||panel.hidden) return; loaded=true; open(''); loadFlags(); }
+  document.getElementById('tabs').addEventListener('click',function(){ setTimeout(ensure,0); });
+  ensure();
 })();
 
 // --- small form behaviours ----------------------------------------------
@@ -272,12 +1026,122 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   var grid=document.getElementById('bandgrid'), lastEl=document.getElementById('lastscan'), sounds=[], labelOf={};
   function esc(s){return (s||'').replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   function lbl(id){return labelOf[id]||id;}
+  // Shared with the People panel below. A band card has to offer the same
+  // list the People tab edits, and a second copy would go stale the first
+  // time somebody added a person without reloading the page.
+  function persSel(cur){
+    var h='<select class="psel"><option value="-"'+(cur?'':' selected')+'>nobody</option>';
+    (window.MM_PEOPLE||[]).forEach(function(p){
+      h+='<option value="'+esc(p.id)+'"'+(p.id===cur?' selected':'')+'>'+esc(p.label||p.id)+'</option>';
+    });
+    return h+'</select>';
+  }
   function sel(cur){var h='<select class="sndsel">';sounds.forEach(function(s){
     h+='<option value="'+s.id+'"'+(s.id===cur?' selected':'')+'>'+esc(s.label)+'</option>';});return h+'</select>';}
   function enc(o){return Object.keys(o).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(o[k]);}).join('&');}
   function post(u,o){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:enc(o)}).then(function(r){return r.json();});}
   function load(){ fetch('/api/bands').then(function(r){return r.json();}).then(render).catch(function(){
     lastEl.textContent='Could not reach the device API.'; }); }
+  // --- clock -----------------------------------------------------------
+  // NTP serves UTC and carries no timezone, by design, so the reader can only
+  // ever be TOLD which zone it is in. The phone reading this page knows, and is
+  // already talking to it - so it is the same trip.
+  //
+  // POSIX TZ strings, not offsets: an offset is right until the first daylight
+  // saving change and then silently wrong for months. These carry the RULES, so
+  // the reader stays correct with no network at all.
+  var ZONES=[
+    ['America/New_York','EST5EDT,M3.2.0,M11.1.0','US Eastern'],
+    ['America/Chicago','CST6CDT,M3.2.0,M11.1.0','US Central'],
+    ['America/Denver','MST7MDT,M3.2.0,M11.1.0','US Mountain'],
+    ['America/Phoenix','MST7','Arizona'],
+    ['America/Los_Angeles','PST8PDT,M3.2.0,M11.1.0','US Pacific'],
+    ['America/Anchorage','AKST9AKDT,M3.2.0,M11.1.0','Alaska'],
+    ['Pacific/Honolulu','HST10','Hawaii'],
+    ['America/Halifax','AST4ADT,M3.2.0,M11.1.0','Atlantic'],
+    ['America/Sao_Paulo','<-03>3','Brazil'],
+    ['Europe/London','GMT0BST,M3.5.0/1,M10.5.0','UK'],
+    ['Europe/Dublin','GMT0IST,M3.5.0/1,M10.5.0','Ireland'],
+    ['Europe/Lisbon','WET0WEST,M3.5.0/1,M10.5.0/2','Portugal'],
+    ['Europe/Paris','CET-1CEST,M3.5.0,M10.5.0/3','Central Europe'],
+    ['Europe/Berlin','CET-1CEST,M3.5.0,M10.5.0/3','Germany'],
+    ['Europe/Madrid','CET-1CEST,M3.5.0,M10.5.0/3','Spain'],
+    ['Europe/Rome','CET-1CEST,M3.5.0,M10.5.0/3','Italy'],
+    ['Europe/Athens','EET-2EEST,M3.5.0/3,M10.5.0/4','Greece'],
+    ['Europe/Moscow','MSK-3','Moscow'],
+    ['Asia/Dubai','<+04>-4','Dubai'],
+    ['Asia/Kolkata','IST-5:30','India'],
+    ['Asia/Bangkok','<+07>-7','Thailand'],
+    ['Asia/Shanghai','CST-8','China'],
+    ['Asia/Singapore','<+08>-8','Singapore'],
+    ['Asia/Tokyo','JST-9','Japan'],
+    ['Asia/Seoul','KST-9','Korea'],
+    ['Australia/Perth','AWST-8','Perth'],
+    ['Australia/Brisbane','AEST-10','Brisbane'],
+    ['Australia/Sydney','AEST-10AEDT,M10.1.0,M4.1.0/3','Sydney'],
+    ['Pacific/Auckland','NZST-12NZDT,M9.5.0,M4.1.0/3','New Zealand'],
+    ['UTC','UTC0','UTC']
+  ];
+  function ianaNow(){
+    try{ return Intl.DateTimeFormat().resolvedOptions().timeZone||''; }catch(e){ return ''; }
+  }
+  // Last resort when the zone isn't in the table: a fixed offset. Correct right
+  // now and WRONG after the next daylight-saving change - so it is said out
+  // loud rather than applied quietly. Silent-until-October is the failure we
+  // are avoiding, not the one to introduce.
+  function offsetPosix(){
+    var m=-new Date().getTimezoneOffset(), sign=m<0?'+':'-', a=Math.abs(m);
+    var h=Math.floor(a/60), mm=a%60;
+    return '<'+sign+(h<10?'0':'')+h+'>'+(m<0?'':'-')+h+(mm?(':'+mm):'');
+  }
+  function fillZones(){
+    var sel=document.getElementById('tzSel'); if(!sel) return;
+    var iana=ianaNow(), found=false, h='';
+    ZONES.forEach(function(z){
+      var on=(z[0]===iana); if(on) found=true;
+      h+='<option value="'+z[1]+'"'+(on?' selected':'')+'>'+esc(z[2])+'</option>';
+    });
+    sel.innerHTML=h;
+    var warn=document.getElementById('tzWarn');
+    if(!found&&warn){
+      warn.hidden=false;
+      warn.textContent='This phone says '+(iana||'an unknown zone')+
+        ', which isn’t in the list. Pick the closest one — otherwise the '+
+        'reader keeps the right time now but not after the next clock change.';
+    }
+  }
+  function tzChosen(){
+    var sel=document.getElementById('tzSel');
+    var iana=ianaNow(), hit=null;
+    ZONES.forEach(function(z){ if(z[0]===iana) hit=z[1]; });
+    return (sel&&sel.value)||hit||offsetPosix();
+  }
+  function sendClock(loud){
+    var msg=document.getElementById('clockMsg');
+    if(loud&&msg) msg.textContent='sending…';
+    return fetch('/api/time',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({epoch:Math.floor(Date.now()/1000),tz:tzChosen()})})
+      .then(function(r){return r.json();})
+      .then(function(j){
+        // "declined" is a normal answer: the reader is NTP-synced and a phone
+        // must not displace an authoritative clock. Say so plainly.
+        // A false 'ok' means the CLOCK was kept, not that nothing happened -
+        // the timezone is taken either way, because NTP cannot supply one.
+        if(msg) msg.textContent=j&&j.ok?'set from this device':
+          (loud?'timezone saved — the reader keeps its own time, it has internet':'');
+        showClock();
+      })
+      .catch(function(){ if(msg&&loud) msg.textContent='could not reach the reader'; });
+  }
+  function showClock(){
+    fetch('/api/scan',{cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(j){
+        var now=document.getElementById('clockNow'), src=document.getElementById('clockSrc');
+        if(now) now.textContent=(j&&j.time)?j.time:'clock not set';
+        if(src) src.textContent=(j&&j.clock)?('(' + j.clock + ')'):'';
+      }).catch(function(){});
+  }
+
   var MODES=[{v:0,t:'Daily'},{v:1,t:'Always'},{v:2,t:'Off'}];
   function modeLabel(m){return (MODES[m]||MODES[0]).t;}
   function modeSel(cur){var h='<select class="cdsel">';MODES.forEach(function(o){
@@ -289,6 +1153,14 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   function render(d){
     sounds=d.sounds||[]; labelOf={}; sounds.forEach(function(s){labelOf[s.id]=s.label;});
     var last=d.last||{};
+    var lt=document.getElementById('lasttap');
+    if(lt){
+      if(last.uid){
+        lt.innerHTML='Last tap: '+(last.registered?'<b>'+esc(last.name||last.uid)+'</b>'
+          :'a new band (<span class="uid">'+esc(last.uid)+'</span>) &mdash; <a href="#bands">name it on the Bands tab</a>');
+        lt.hidden=false;
+      } else lt.hidden=true;
+    }
     lastEl.innerHTML='';
     if(last.uid && !last.registered){
       var box=document.createElement('div'); box.className='newband';
@@ -311,8 +1183,10 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
       c.innerHTML='<div class="bn">'+esc(b.name||'(unnamed)')+'</div>'
         +'<div class="bs">'+esc(lbl(b.sound))+'</div>'
         +'<div class="cd">Countdown: '+modeLabel(b.cdmode)+'</div>'
+        +'<div class="who">For:'+persSel(b.person)+'</div>'
         +'<div class="uid">'+esc(b.uid)+'</div>'
         +'<button type="button" class="play">&#9654; Play</button>'
+        +'<button type="button" class="here" title="Play it in this browser, not on the device">&#127911; Play here</button>'
         +'<button type="button" class="edit">Edit</button>'
         +'<button type="button" class="rep">Again today</button>'
         +'<button type="button" class="del">Delete</button>';
@@ -331,6 +1205,33 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
           btn.textContent='failed';
           setTimeout(function(){ btn.innerHTML=was; btn.disabled=false; },2000);
         });
+      };
+      // Play here: the same clip a tap would choose (theme, floor, variant),
+      // but in THIS browser - for previewing a band without being in the room.
+      // The countdown a tap may speak instead is not included; that is the
+      // device's job and depends on the day.
+      c.querySelector('.here').onclick=function(e){
+        var btn=e.target, was=btn.innerHTML;
+        btn.disabled=true; btn.textContent='…';
+        fetch('/api/band/preview?uid='+encodeURIComponent(b.uid)).then(function(r){ return r.json(); }).then(function(j){
+          if(!j.ok){ btn.textContent='nothing to play'; btn.title=j.why||''; return; }
+          if(window.__mmHere) window.__mmHere.pause();
+          var a=new Audio('/api/file?path='+encodeURIComponent(j.path));
+          window.__mmHere=a;
+          btn.title=j.path+(j.why?' - '+j.why:'');
+          btn.textContent='playing';
+          return a.play().catch(function(){ btn.textContent='browser blocked it'; });
+        }).catch(function(){ btn.textContent='failed'; })
+        .then(function(){ setTimeout(function(){ btn.innerHTML=was; btn.disabled=false; },2000); });
+      };
+      // Saves on change with no Save button, because it is one field and a
+      // dropdown that needs confirming reads as though it did not take.
+      c.querySelector('.who select').onchange=function(e){
+        var sel=e.target, prev=b.person||'-';
+        post('/api/band',{uid:b.uid,person:sel.value}).then(function(){
+          b.person=(sel.value==='-')?'':sel.value;
+          loadPeople();          // the used-by counts just moved
+        }).catch(function(){ sel.value=prev; });
       };
       c.querySelector('.del').onclick=function(){ if(confirm('Delete band "'+(b.name||b.uid)+'"? This can’t be undone.')) del(b.uid); };
       // Confirm in place. Clearing the greeted-today mark changes nothing you can
@@ -359,7 +1260,1207 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
     });
   }
   document.getElementById('refreshBtn').onclick=load;
-  load();
+
+  // --- people ------------------------------------------------------------
+  // In the bands IIFE deliberately: the two share a person list, an escaper
+  // and a poster, and splitting them would mean a band card offering a list
+  // that goes stale the moment somebody is added on the other tab.
+  var pergrid=document.getElementById('pergrid'), pererr=document.getElementById('pererr');
+  var REGS=[['none','name only'],['neutral','friend, pal'],
+            ['masculine','bud, champ'],['feminine','sweetheart']];
+
+  var MM_NAMES=null;
+
+  function loadPeople(){
+    // Recordings ride alongside /api/people rather than inside it: that shape
+    // is also the backup's person record, and a list of files is not a field
+    // of a person. Firmware without the route simply shows no recordings.
+    var names=fetch('/api/names').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+    return fetch('/api/people').then(function(r){return r.json();}).then(function(d){
+      return names.then(function(n){ MM_NAMES=n; return d; });
+    }).then(function(d){
+      window.MM_PEOPLE=d.people||[];
+      renderPeople(d);
+      // Band cards carry a person dropdown, so a change here has to reach
+      // them. Cheap: the list is already in hand.
+      [].forEach.call(document.querySelectorAll('.band .who'),function(el){
+        var sel=el.querySelector('select'), cur=sel?sel.value:'-';
+        el.innerHTML='For:'+persSel(cur==='-'?'':cur);
+      });
+      load();
+    }).catch(function(){ pergrid.innerHTML='<span class="hint">Could not reach the device.</span>'; });
+  }
+
+  function renderPeople(d){
+    pergrid.innerHTML='';
+    if(!(d.people||[]).length)
+      pergrid.innerHTML='<span class="hint">Nobody yet. Add the people this reader should be able to name.</span>';
+    (d.people||[]).forEach(function(p){
+      var born=p.born_month?(('0'+p.born_month).slice(-2)+'-'+('0'+p.born_day).slice(-2)):'';
+      var regs=REGS.map(function(r){
+        return '<option value="'+r[0]+'"'+(r[0]===p.reg?' selected':'')+'>'+esc(r[1])+'</option>';
+      }).join('');
+      var c=document.createElement('div'); c.className='per';
+      c.innerHTML='<div class="pn">'+esc(p.label||p.id)+' <span class="pid">'+esc(p.id)+'</span></div>'
+        +'<div class="row"><label>Full name</label><input class="f-label" value="'+esc(p.label)+'" maxlength="31"></div>'
+        +'<div class="row"><label>Birthday</label><input class="f-born" value="'+born+'" placeholder="MM-DD" maxlength="5"></div>'
+        +'<div class="row"><label>Nicknames</label><select class="f-reg">'+regs+'</select></div>'
+        +'<div class="row"><label>Also called</label><input class="f-alias" value="'+esc(p.aliases)+'" placeholder="Joe,Joseph" maxlength="63"></div>'
+        +'<div class="recs"></div>'
+        +'<div class="used">'+p.cards+' card(s), '+p.occasions+' occasion(s)</div>'
+        +'<button type="button" class="save">Save</button>'
+        +'<button type="button" class="del">Remove</button>';
+
+      c.querySelector('.save').onclick=function(e){
+        var btn=e.target, born=c.querySelector('.f-born').value.trim();
+        // Checked here as well as on the device, so a typo is answered
+        // beside the field instead of as a 400 with no context.
+        if(born && !/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(born)){
+          btn.textContent='needs MM-DD';
+          setTimeout(function(){ btn.textContent='Save'; },2000); return;
+        }
+        btn.disabled=true; btn.textContent='…';
+        post('/api/person',{id:p.id,label:c.querySelector('.f-label').value,
+                            born:born||'-',reg:c.querySelector('.f-reg').value,
+                            aliases:c.querySelector('.f-alias').value})
+          .then(function(){ btn.textContent='saved'; loadPeople();
+            setTimeout(function(){ btn.textContent='Save'; btn.disabled=false; },1200); })
+          .catch(function(){ btn.textContent='failed'; btn.disabled=false; });
+      };
+
+      c.querySelector('.del').onclick=function(){
+        // The warning is AFTER the fact on purpose - the device reports what
+        // still names them and does not cascade, so the honest thing is to
+        // say what is left rather than to refuse or to quietly clear it.
+        if(!confirm('Remove '+(p.label||p.id)+'? Cards and occasions naming them are left alone.')) return;
+        post('/api/person/delete',{id:p.id}).then(function(r){
+          if(r&&(r.cards||r.occasions))
+            alert('Removed. '+r.cards+' card(s) and '+r.occasions+' occasion(s) still name "'+p.id
+                  +'" - set those to somebody else, or the reader keeps asking for a name it no longer has.');
+          loadPeople();
+        });
+      };
+      renderRecs(c.querySelector('.recs'),p);
+      pergrid.appendChild(c);
+    });
+  }
+
+  // --- own name recordings -------------------------------------------------
+  // What the household recorded for this person, and a way to add a take.
+  //
+  // The device is only ever sent 16-bit mono WAV from here. The browser decodes
+  // whatever it was given - a phone's m4a, an mp3, a 24-bit WAV - trims the
+  // silence off both ends (a name is dropped into the middle of a sentence, and
+  // half a second of room tone there is a stumble) and levels the peak, then
+  // writes the one shape the reader is certain to play.
+  var NAME_RATE=22050;
+  function nameIdOk(id){ return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(id) && !/-[0-9]+$/.test(id) && id!=='somebody'; }
+
+  function trimLevel(s){
+    var peak=0,i;
+    for(i=0;i<s.length;i++){ var a=Math.abs(s[i]); if(a>peak) peak=a; }
+    if(peak<0.001) throw new Error('That recording is silent.');
+    var th=peak*0.03, a0=0, a1=s.length-1;
+    while(a0<a1 && Math.abs(s[a0])<th) a0++;
+    while(a1>a0 && Math.abs(s[a1])<th) a1--;
+    var pad=Math.round(NAME_RATE*0.06);
+    var out=s.slice(Math.max(0,a0-pad),Math.min(s.length,a1+pad+1)), g=0.89/peak;
+    for(i=0;i<out.length;i++) out[i]*=g;
+    return out;
+  }
+
+  function encWav(s,rate){
+    var n=s.length, b=new ArrayBuffer(44+n*2), v=new DataView(b);
+    function str(o,t){ for(var i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i)); }
+    str(0,'RIFF'); v.setUint32(4,36+n*2,true); str(8,'WAVE');
+    str(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+    str(36,'data'); v.setUint32(40,n*2,true);
+    for(var i=0;i<n;i++){ var x=Math.max(-1,Math.min(1,s[i])); v.setInt16(44+i*2,x<0?x*0x8000:x*0x7FFF,true); }
+    return new Blob([b],{type:'audio/wav'});
+  }
+
+  function toWav(file){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC||!window.OfflineAudioContext) return Promise.reject(new Error('This browser cannot convert audio.'));
+    return file.arrayBuffer().then(function(ab){
+      var ac=new AC();
+      return new Promise(function(res,rej){ ac.decodeAudioData(ab,res,function(){ rej(new Error('This browser cannot read that file as audio.')); }); })
+        .then(function(buf){
+          if(ac.close) ac.close();
+          var len=Math.ceil(buf.duration*NAME_RATE);
+          if(!len) throw new Error('That recording is empty.');
+          // One output channel: the offline context downmixes stereo for us.
+          var off=new OfflineAudioContext(1,len,NAME_RATE), src=off.createBufferSource();
+          src.buffer=buf; src.connect(off.destination); src.start();
+          return off.startRendering();
+        });
+    }).then(function(r){ return encWav(trimLevel(r.getChannelData(0)),NAME_RATE); });
+  }
+
+  function renderRecs(el,p){
+    var N=MM_NAMES;
+    if(!N){ el.innerHTML=''; return; }
+    if(!nameIdOk(p.id)){
+      el.innerHTML='<div class="hint">Recordings are filed under the short name, and &ldquo;'+esc(p.id)+'&rdquo; cannot be one'
+        +(/-[0-9]+$/.test(p.id)?' &mdash; a name ending in a dash and digits reads as a second take of another name.':'.')+'</div>';
+      return;
+    }
+    var voices=N.voices||[], vlabel={};
+    voices.forEach(function(v){ vlabel[v.slug]=v.label||v.slug; });
+    var said=p.label||p.id;
+    var FORMS=[['vocative','“'+said+'!”'],['possessive','“'+said+'’s”']];
+
+    var h='';
+    FORMS.forEach(function(f){
+      var mine=(N.names||[]).filter(function(r){ return r.person===p.id && r.form===f[0]; });
+      h+='<div class="row"><label>'+esc(f[1])+'</label><span>';
+      if(!mine.length) h+='<span class="hint">no recording of your own</span>';
+      mine.forEach(function(r){
+        var who=r.voice?('only '+(vlabel[r.voice]||r.voice)+(r.installed?'':' (not installed)')):'every voice';
+        h+='<span class="take" data-v="'+esc(r.voice)+'" data-id="'+esc(r.id)+'" data-t="'+r.take+'">'
+          +esc(who)+(r.clip?' &middot; '+esc(r.id):'')+' #'+r.take
+          +' <button type="button" class="n-play" title="Play in this browser">&#9654;</button>'
+          +'<button type="button" class="n-del del" title="Move this take to the recycle bin">&#10005;</button></span>';
+      });
+      h+='</span></div>';
+    });
+    h+='<div class="row"><label>Add a take</label>'
+      +'<select class="n-form">'+FORMS.map(function(f){ return '<option value="'+f[0]+'">'+esc(f[1])+'</option>'; }).join('')+'</select>'
+      +'<select class="n-voice"><option value="">every voice</option>'
+      +voices.map(function(v){ return '<option value="'+esc(v.slug)+'">only '+esc(v.label||v.slug)+'</option>'; }).join('')
+      +'</select></div>'
+      +'<div class="row"><label></label><input type="file" class="n-file" accept="audio/*">'
+      +'<button type="button" class="n-up">Upload</button></div>'
+      +'<div class="hint n-hint"></div>';
+    el.innerHTML=h;
+
+    var vs=el.querySelector('.n-voice'), hint=el.querySelector('.n-hint');
+    // The scope is the one decision here with a consequence nobody would
+    // guess, so it is said out loud every time it changes.
+    function scopeHint(){
+      hint.textContent=vs.value
+        ? 'Only '+vlabel[vs.value]+' uses this, ahead of anything that voice recorded of '+said+' itself.'
+        : 'Every voice uses this in place of its own general reading of '+said+' — so a character can say it in your voice, in the middle of its own sentence. Choose one voice to keep it to that character.';
+    }
+    vs.onchange=scopeHint; scopeHint();
+
+    [].forEach.call(el.querySelectorAll('.take'),function(t){
+      var q={voice:t.getAttribute('data-v'),id:t.getAttribute('data-id'),take:t.getAttribute('data-t')};
+      t.querySelector('.n-play').onclick=function(){
+        new Audio('/api/name/audio?'+enc(q)).play().catch(function(){ hint.textContent='This browser could not play it.'; });
+      };
+      t.querySelector('.n-del').onclick=function(){
+        if(!confirm('Move this take to the recycle bin? You can restore it from Storage.')) return;
+        post('/api/name/delete',q).then(loadPeople).catch(function(){ hint.textContent='Could not move it to the bin.'; });
+      };
+    });
+
+    el.querySelector('.n-up').onclick=function(e){
+      var btn=e.target, file=el.querySelector('.n-file').files[0], max=N.max_bytes||1048576;
+      if(!file){ hint.textContent='Choose a recording first.'; return; }
+      btn.disabled=true; btn.textContent='converting…';
+      toWav(file).then(function(wav){
+        if(wav.size>max) throw new Error('That is '+Math.round((wav.size-44)/(2*NAME_RATE))+' seconds after trimming; a name has to be under '
+          +Math.floor((max-44)/(2*NAME_RATE))+'. Trim it and try again.');
+        btn.textContent='uploading…';
+        return fetch('/api/name?'+enc({person:p.id,form:el.querySelector('.n-form').value,voice:vs.value}),
+                     {method:'POST',headers:{'Content-Type':'application/octet-stream'},body:wav})
+          .then(function(r){ return r.ok?r.json():r.text().then(function(t){ throw new Error(t||('HTTP '+r.status)); }); });
+      }).then(function(){ loadPeople(); })
+        .catch(function(err){ btn.disabled=false; btn.textContent='Upload'; hint.textContent=String((err&&err.message)||err); });
+    };
+  }
+
+  document.getElementById('addpBtn').onclick=function(e){
+    var id=document.getElementById('newpid').value.trim().toLowerCase();
+    var label=document.getElementById('newplabel').value.trim();
+    if(!/^[a-z0-9-]{1,15}$/.test(id)){
+      pererr.textContent='Short name must be lower-case letters, digits or dashes (1-15).';
+      return;
+    }
+    var btn=e.target; btn.disabled=true;
+    post('/api/person',{id:id,label:label||id}).then(function(){
+      document.getElementById('newpid').value='';
+      document.getElementById('newplabel').value='';
+      pererr.textContent='Short name: lower-case letters, digits or dashes.';
+      loadPeople();
+    }).catch(function(){ pererr.textContent='The device refused that one.'; })
+      .then(function(){ btn.disabled=false; });
+  };
+
+  // --- occasions and feeds -----------------------------------------------
+  // In this IIFE for exactly the reason People is: they share the escaper, the
+  // poster, and - for "whose occasion is this" - the very same MM_PEOPLE list
+  // the People tab writes. A second copy out here would go stale the moment
+  // somebody was added on the other tab, which is the bug that brought People
+  // in here; the owner chips and the "add somebody" picker below read it live
+  // for the same reason.
+  var occgrid=document.getElementById('occgrid'),
+      feedgrid=document.getElementById('feedgrid'),
+      occerr=document.getElementById('occerr'),
+      feederr=document.getElementById('feederr');
+  var OCC={occasions:[],user_max:16,people_feed:255,owners_max:4}, FEEDS=[];
+
+  // What a subscribed occasion's source is called on screen. Feeds are NUMBERED
+  // in stored data and never named - renaming one must not move the occasions
+  // it published - so the name is joined on here from the feed list rather than
+  // stamped onto every occasion row by the device.
+  function sourceName(o){
+    if(o.feed_num===OCC.people_feed) return 'a birthday';
+    for(var i=0;i<FEEDS.length;i++)
+      if(FEEDS[i].num===o.feed_num) return FEEDS[i].label||FEEDS[i].id;
+    return 'feed '+o.feed_num;
+  }
+
+  // Two different switches, and the difference is the whole reason this tab
+  // exists. One you added is simply on or off. One that was pushed to you has a
+  // SEPARATE "I turned this off" bit, because a refresh rewrites everything
+  // else about the record - so switching off the ordinary way would last
+  // exactly until the next refresh, and you would switch it off again forever.
+  function speaking(o){ return o.enabled && !o.user_off; }
+
+  // Today AS THE DEVICE SEES IT - dev date included. Every "starts announcing"
+  // date on this tab is counted from this and never from the browser's clock,
+  // which can be a different day (a time zone away) or deliberately not today.
+  var OCC_TODAY=null;
+  var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  // The device's today plus n days, as "Oct 1". Noon UTC, so no clock change or
+  // time zone can move it across midnight.
+  function dayAfter(n){
+    if(!OCC_TODAY) return null;
+    var p=OCC_TODAY.split('-'), d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2],12)+n*86400000);
+    return MONTHS[d.getUTCMonth()]+' '+d.getUTCDate();
+  }
+
+  // What it is doing about the countdown RIGHT NOW. The phase alone could not
+  // say it: an occasion that is on but whose lead-in has not opened says
+  // nothing at all, and looked exactly like one about to - "Halloween, 47 days
+  // away", silent, with no way to tell it was waiting rather than broken.
+  // Built from numbers and fixed words only, so it is safe as innerHTML.
+  function stateHtml(o,active){
+    if(!speaking(o)||o.shadowed) return '';      // the lines above already say why
+    if(o.phase==='dormant'){
+      var until=(typeof o.days==='number')?o.days-(o.lead_days||0):null, on=until!=null?dayAfter(until):null;
+      return '<span class="state wait" title="On, but too far away to mention yet.">waiting</span> starts announcing '
+        +(on?'<b>'+on+'</b> ':'')
+        +(until!=null?'(in '+until+' day'+(until===1?'':'s')+')':'when its lead-in opens');
+    }
+    if(o.phase==='done') return '<span class="state">finished</span>';
+    var h='<span class="state live" title="In its window: a tap can count down to it. When several are, the nearest wins.">announcing</span>'
+      +(o.lead_days===0?' all year':'');
+    if(o.slot===active) h+=' &middot; <b>the one it&rsquo;s counting to today</b>';
+    return h;
+  }
+
+  // Closest first. Happening now (or just finished) leads, then by days to go.
+  // Anything the device cannot put a date to - no clock yet, a one-off that has
+  // passed - goes last, in the order it was stored.
+  function nearness(o){
+    if(o.phase==='during'||o.phase==='tail') return -1;
+    if(typeof o.days!=='number'||o.days<0||o.phase==='done') return 1e9;
+    return o.days;
+  }
+  // What an occasion shows as. A record with no emoji - every birthday generated
+  // before they got a cake by default - used to draw as a bare dot on the month
+  // calendar and an unmarked row on the timeline, and read as not being there.
+  function occIcon(o){ return o.icon || (o.theme==='birthday' ? '\uD83C\uDF82' : '\uD83D\uDCC5'); }
+  function rowsSorted(d){
+    return (d.occasions||[]).slice().sort(function(a,b){ return nearness(a)-nearness(b) || a.slot-b.slot; });
+  }
+
+  // --- calendars ------------------------------------------------------------
+  // Two pictures of the same records the list shows. Nothing here is stored or
+  // decided: the windows come from each occasion's own date, lead-in, length
+  // and trail, and the voice seasons from the device's own rules, both counted
+  // from the device's today - so a dev date moves the calendar too.
+  var OCC_VOICE=null, VOICE_LABEL={}, CAL_MONTH=0, OCC_VIEW='list';
+  try{ OCC_VIEW=localStorage.getItem('mm-occ-view')||'list'; }catch(e){}
+  function pad(n){ return ('0'+n).slice(-2); }
+  // Dates as whole UTC day numbers: plain integers to compare and add, with no
+  // clock change or time zone anywhere near them.
+  function dayNum(y,m,d){ return Math.floor(Date.UTC(y,m-1,d)/86400000); }
+  function numDate(n){ return new Date(n*86400000); }
+  function todayNum(){
+    if(!OCC_TODAY) return null;
+    var p=OCC_TODAY.split('-'); return dayNum(+p[0],+p[1],+p[2]);
+  }
+  function shortDate(n){ var d=numDate(n); return MONTHS[d.getUTCMonth()]+' '+d.getUTCDate(); }
+
+  // Each stretch of [from,to] in which this occasion is announcing - lead-in
+  // through its last "keeps talking" day - and the days it actually happens.
+  // An annual one is tried in the years either side, so a window that starts in
+  // December for a January date is not lost at the year boundary.
+  function occSpans(o,from,to){
+    var out=[], ty=numDate(from).getUTCFullYear(), ys;
+    if(o.annual) ys=[ty-1,ty,ty+1];
+    else if(o.year) ys=[o.year];
+    else return out;
+    ys.forEach(function(y){
+      var day=dayNum(y,o.month,o.day), last=day+(o.span_days||0), end=last+(o.trail_days||0);
+      var allYear=!(o.lead_days>0), start=allYear?from:day-o.lead_days;
+      if(end<from||start>to) return;
+      out.push({start:start,day:day,last:last,end:end,allYear:allYear});
+    });
+    return out;
+  }
+  // The device's season rules: "10-01..10-31=halloween-caretaker;12-15..01-05=..."
+  // An end before its start wraps New Year, the same as on the device.
+  function seasonRules(){
+    var out=[];
+    (((OCC_VOICE&&OCC_VOICE.season)||'')+'').split(';').forEach(function(r){
+      var m=/^\s*(\d\d)-(\d\d)\.\.(\d\d)-(\d\d)=([a-z0-9_-]+)\s*$/.exec(r); if(!m) return;
+      out.push({fm:+m[1],fd:+m[2],tm:+m[3],td:+m[4],slug:m[5]});
+    });
+    return out;
+  }
+  function seasonSpans(r,from,to){
+    var out=[], ty=numDate(from).getUTCFullYear();
+    [ty-1,ty,ty+1].forEach(function(y){
+      var s=dayNum(y,r.fm,r.fd), e=dayNum(y,r.tm,r.td);
+      if(e<s) e=dayNum(y+1,r.tm,r.td);
+      if(e<from||s>to) return;
+      out.push({start:s,end:e});
+    });
+    return out;
+  }
+  function voiceName(slug){ return VOICE_LABEL[slug]||slug; }
+
+  // Cue packs RIDE ON AN OCCASION: they play only while it is in its window,
+  // whatever their own pack.json says - Ben's rule, the calendar is the only
+  // switch. /api/occasions gives each occasion "cues" [{slug,installed}] in
+  // priority order, and "cue_packs_live" names what is layered right now.
+  // Firmware from before cue packs sends neither, and all of this draws nothing.
+  function cueList(o){ return ((o&&o.cues)||[]).filter(function(c){ return c&&c.slug; }); }
+  function cueLive(slug){ return ((OCC&&OCC.cue_packs_live)||[]).indexOf(slug)>=0; }
+  function cueLine(o){
+    var cues=cueList(o); if(!cues.length) return '';
+    return '<div class="when">Cue packs: '+cues.map(function(c){
+      return esc(voiceName(c.slug))+(c.installed?'':' <em>(not installed)</em>')
+        +(cueLive(c.slug)?' <b>playing now</b>':'');
+    }).join(', ')+'</div>';
+  }
+  function noDate(el){
+    el.innerHTML='<span class="hint">The reader doesn&rsquo;t know today&rsquo;s date yet, so nothing can be placed on a calendar.</span>';
+  }
+
+  function renderTimeline(el,d){
+    var t=todayNum(); if(t===null) return noDate(el);
+    var td=numDate(t), y=td.getUTCFullYear(), mo=td.getUTCMonth();
+    var from=dayNum(y,mo+1,1), to=dayNum(y+1,mo+1,1)-1, len=to-from+1;
+    function at(n){ return ((Math.max(from,Math.min(to+1,n))-from)/len*100).toFixed(2)+'%'; }
+    function wide(a,b){
+      return ((Math.max(from,Math.min(to+1,b+1))-Math.max(from,Math.min(to+1,a)))/len*100).toFixed(2)+'%';
+    }
+    var todayLine='<span class="tltoday" style="left:'+at(t)+'" title="Today, '+shortDate(t)+'"></span>';
+    var h='<div class="tl"><div class="tlrow tlhead"><div class="tllab"></div><div class="tltrack">';
+    for(var i=0;i<12;i++){
+      var mn=Math.floor(Date.UTC(y,mo+i,1)/86400000);
+      h+='<span class="tlmon" style="left:'+at(mn)+'">'+MONTHS[numDate(mn).getUTCMonth()]+'</span>';
+    }
+    h+=todayLine+'</div></div>';
+
+    var rules=seasonRules();
+    if(rules.length){
+      h+='<div class="tlsec">Voice seasons</div>';
+      rules.forEach(function(r){
+        var tip=voiceName(r.slug)+' speaks '+MONTHS[r.fm-1]+' '+r.fd+' to '+MONTHS[r.tm-1]+' '+r.td;
+        h+='<div class="tlrow"><div class="tllab" title="'+esc(tip)+'">'+esc(voiceName(r.slug))+'</div><div class="tltrack">';
+        seasonSpans(r,from,to).forEach(function(sp){
+          h+='<span class="tlbar season" style="left:'+at(sp.start)+';width:'+wide(sp.start,sp.end)+'" title="'+esc(tip)+'"></span>';
+        });
+        h+=todayLine+'</div></div>';
+      });
+    }
+
+    // One row per cue pack, drawn over the windows of the open occasions that
+    // name it - the only time it plays. One that is not installed is faded:
+    // named by a feed, with nothing on the reader to play.
+    var cueRows={}, cueOrder=[];
+    rowsSorted(d).forEach(function(o){
+      if(o.shadowed||!speaking(o)) return;
+      cueList(o).forEach(function(c){
+        if(!cueRows[c.slug]){ cueRows[c.slug]={installed:false,spans:[],from:[]}; cueOrder.push(c.slug); }
+        var x=cueRows[c.slug];
+        x.installed=x.installed||!!c.installed;
+        x.spans=x.spans.concat(occSpans(o,from,to));
+        x.from.push(o.label||o.id);
+      });
+    });
+    if(cueOrder.length){
+      h+='<div class="tlsec">Cue packs</div>';
+      cueOrder.forEach(function(s){
+        var x=cueRows[s], tip=voiceName(s)+' plays during '+x.from.join(', ')+(x.installed?'':' (not installed)');
+        h+='<div class="tlrow'+(x.installed?'':' off')+'"><div class="tllab" title="'+esc(tip)+'">'
+          +esc(voiceName(s))+(cueLive(s)?' &#9835;':'')+'</div><div class="tltrack">';
+        x.spans.forEach(function(sp){
+          h+='<span class="tlbar cue" style="left:'+at(sp.start)+';width:'+wide(sp.start,sp.end)+'" title="'
+            +esc(tip+': '+shortDate(sp.start)+' to '+shortDate(sp.end))+'"></span>';
+        });
+        h+=todayLine+'</div></div>';
+      });
+    }
+
+    h+='<div class="tlsec">Occasions</div>';
+    rowsSorted(d).forEach(function(o){
+      if(o.shadowed) return;
+      h+='<div class="tlrow'+(speaking(o)?'':' off')+'" data-slot="'+o.slot+'" title="Open it in the list">'
+        +'<div class="tllab">'+esc(occIcon(o))+' '+esc(o.label||o.id)+'</div><div class="tltrack">';
+      occSpans(o,from,to).forEach(function(sp){
+        h+='<span class="tlbar win'+(sp.allYear?' all':'')+'" style="left:'+at(sp.start)+';width:'+wide(sp.start,sp.end)+'"></span>'
+          +'<span class="tlbar day" style="left:'+at(sp.day)+';width:'+wide(sp.day,sp.last)+'"></span>';
+      });
+      h+=todayLine+'</div></div>';
+    });
+    h+='</div><p class="hint">Pale bar: announcing. Solid bar: the day itself. Shaded: a voice takes over. Dotted: a cue pack plays (&#9835; = playing now). The red line is today. Tap an occasion to open it in the list.</p>';
+    el.innerHTML=h;
+    [].forEach.call(el.querySelectorAll('.tlrow[data-slot]'),function(r){
+      r.onclick=function(){ openInList(+r.getAttribute('data-slot')); };
+    });
+  }
+
+  // What is going on, on day n: occasions announcing, occasions happening, and
+  // which voice season covers it. Shared by the grid and the day detail, so the
+  // tint and the words under it are worked out once.
+  function dayFacts(n,spans,sspans){
+    // `dated` is what the tint follows. An occasion with no lead limit announces
+    // every day of the year - the trip, usually - and letting it tint would
+    // colour the whole calendar and say nothing. It is still named in `on`.
+    var f={on:[],dated:0,days:[],voices:[],cues:[]};
+    spans.forEach(function(x){ x.sp.forEach(function(sp){
+      if(n>=sp.start&&n<=sp.end&&speaking(x.o)&&!sp.allYear) f.dated++;
+      if(n>=sp.start&&n<=sp.end&&speaking(x.o)&&f.on.indexOf(x.o)<0) f.on.push(x.o);
+      if(n>=sp.day&&n<=sp.last&&f.days.indexOf(x.o)<0) f.days.push(x.o);
+      // Installed packs only: one a feed names but the reader does not have
+      // plays nothing, so it does not mark the day.
+      if(n>=sp.start&&n<=sp.end&&speaking(x.o))
+        cueList(x.o).forEach(function(c){ if(c.installed&&f.cues.indexOf(c.slug)<0) f.cues.push(c.slug); });
+    }); });
+    sspans.forEach(function(x){ x.sp.forEach(function(sp){
+      if(n>=sp.start&&n<=sp.end&&f.voices.indexOf(x.r.slug)<0) f.voices.push(x.r.slug);
+    }); });
+    return f;
+  }
+
+  function renderMonth(el,d){
+    var t=todayNum(); if(t===null) return noDate(el);
+    var td=numDate(t);
+    if(CAL_TARGET){   // a bookmarked month, now that today is known
+      var q=CAL_TARGET.split('-');
+      CAL_MONTH=(+q[0]-td.getUTCFullYear())*12+(+q[1]-1-td.getUTCMonth());
+      CAL_TARGET=null;
+    }
+    var base=new Date(Date.UTC(td.getUTCFullYear(),td.getUTCMonth()+CAL_MONTH,1));
+    var y=base.getUTCFullYear(), m=base.getUTCMonth()+1, first=dayNum(y,m,1), last=dayNum(y,m+1,1)-1;
+    var spans=rowsSorted(d).filter(function(o){ return !o.shadowed; })
+      .map(function(o){ return {o:o,sp:occSpans(o,first,last)}; });
+    var sspans=seasonRules().map(function(r){ return {r:r,sp:seasonSpans(r,first,last)}; });
+
+    var h='<div class="calbar"><button type="button" class="calprev" title="Previous month">&lsaquo;</button>'
+      +'<b>'+MONTHS[m-1]+' '+y+'</b><button type="button" class="calnext" title="Next month">&rsaquo;</button>'
+      +(CAL_MONTH?'<button type="button" class="calnow">Today</button>':'')+'</div><div class="calgrid">';
+    ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(function(n){ h+='<div class="caldow">'+n+'</div>'; });
+    for(var i=0;i<numDate(first).getUTCDay();i++) h+='<div class="calcell blank"></div>';
+    for(var n=first;n<=last;n++){
+      var f=dayFacts(n,spans,sspans);
+      h+='<div class="calcell'+(n===t?' today':'')+(f.dated?' live':'')+(f.voices.length?' season':'')+(f.cues.length?' cue':'')+'" data-n="'+n+'">'
+        +'<span class="calnum">'+numDate(n).getUTCDate()+'</span>'
+        +f.days.map(function(o){ return '<span class="calico" title="'+esc(o.label||o.id)+'">'+esc(occIcon(o))+'</span>'; }).join('')
+        +'</div>';
+    }
+    h+='</div><p class="hint calday">Tinted: an occasion is in its lead-up. Striped: a voice season. Dashed edge: a cue pack plays. Tap a day to see everything going on, all-year countdowns included.</p>';
+    el.innerHTML=h;
+
+    el.querySelector('.calprev').onclick=function(){ CAL_MONTH--; occHash(); renderCalendar(OCC); };
+    el.querySelector('.calnext').onclick=function(){ CAL_MONTH++; occHash(); renderCalendar(OCC); };
+    var nb=el.querySelector('.calnow'); if(nb) nb.onclick=function(){ CAL_MONTH=0; occHash(); renderCalendar(OCC); };
+    var detail=el.querySelector('.calday');
+    [].forEach.call(el.querySelectorAll('.calcell[data-n]'),function(c){
+      c.onclick=function(){
+        [].forEach.call(el.querySelectorAll('.calcell.pick'),function(p){ p.classList.remove('pick'); });
+        c.classList.add('pick');
+        var n=+c.getAttribute('data-n'), f=dayFacts(n,spans,sspans), names=function(list){
+          return list.map(function(o){ return esc(occIcon(o)+' '+(o.label||o.id)); }).join(', ');
+        };
+        detail.innerHTML='<b>'+shortDate(n)+'</b> &mdash; '
+          +(f.on.length?'announcing: '+names(f.on)+(f.on.length>1?' (a tap counts to the nearest)':''):'nothing announcing')
+          +(f.days.length?'. Happening: '+names(f.days):'')
+          +(f.voices.length?'. Voice season: '+f.voices.map(function(s){ return esc(voiceName(s)); }).join(', '):'')
+          +(f.cues.length?'. Cue packs: '+f.cues.map(function(s){ return esc(voiceName(s)); }).join(', '):'')+'.';
+      };
+    });
+  }
+
+  function renderCalendar(d){
+    if(!d) return;
+    var bar=document.getElementById('occview'), cal=document.getElementById('occcal');
+    if(['list','timeline','month'].indexOf(OCC_VIEW)<0) OCC_VIEW='list';
+    [].forEach.call(bar.querySelectorAll('button'),function(b){
+      b.setAttribute('aria-pressed',String(b.getAttribute('data-v')===OCC_VIEW));
+    });
+    occgrid.hidden=OCC_VIEW!=='list';
+    cal.hidden=OCC_VIEW==='list';
+    if(OCC_VIEW==='timeline') renderTimeline(cal,d);
+    else if(OCC_VIEW==='month') renderMonth(cal,d);
+    else cal.innerHTML='';
+    renderSeasons();
+  }
+
+  // --- voice seasons ----------------------------------------------------------
+  // The device's dated voice rules, edited from the calendar that draws them.
+  // Stored as ONE text setting - "10-01..10-31=halloween-caretaker;..." - and
+  // written back whole through /save, which, sent that field alone, leaves every
+  // other setting as it was (portal.c: absent means leave alone).
+  // Voice packs only: a season hands every occasion to a VOICE, and offering the
+  // tap-sound pack there would be offering something that cannot speak. The
+  // device names its voice packs in /api/voice "voices" ([{slug,label}], voice
+  // order). Firmware from before that field sends only bare "packs", and then
+  // every installed pack is offered rather than none.
+  function loadVoicePacks(){
+    var v=(OCC_VOICE&&OCC_VOICE.voices)||null;
+    if(v&&v.length) return Promise.resolve(v.map(function(p){ return {slug:p.slug,label:p.label||voiceName(p.slug)}; }));
+    return Promise.resolve(((OCC_VOICE&&OCC_VOICE.packs)||[]).map(function(s){ return {slug:s,label:voiceName(s)}; }));
+  }
+
+  function renderSeasons(){
+    var box=document.getElementById('occseasons');
+    box.hidden=(OCC_VIEW==='list');
+    if(box.hidden) return;
+    // Anything in the stored rules this page cannot read is kept exactly as it
+    // is and written back untouched - a save here must never quietly delete a
+    // rule somebody typed into the console.
+    var raw=((OCC_VOICE&&OCC_VOICE.season)||'')+'', keep=[];
+    raw.split(';').forEach(function(seg){
+      if(seg.trim() && !/^\s*\d\d-\d\d\.\.\d\d-\d\d=[a-z0-9_-]+\s*$/.test(seg)) keep.push(seg.trim());
+    });
+    var rows=seasonRules().map(function(r){
+      return {slug:r.slug,from:pad(r.fm)+'-'+pad(r.fd),to:pad(r.tm)+'-'+pad(r.td)};
+    });
+    loadVoicePacks().then(function(packs){ drawSeasons(box,rows,packs,keep); });
+  }
+
+  function drawSeasons(box,rows,packs,keep){
+    function opts(cur){
+      var h='<option value="">choose a voice&hellip;</option>', seen=false;
+      packs.forEach(function(p){
+        if(p.slug===cur) seen=true;
+        h+='<option value="'+esc(p.slug)+'"'+(p.slug===cur?' selected':'')+'>'+esc(p.label)+'</option>';
+      });
+      // A rule naming a voice that is not installed stays selectable as itself,
+      // so saving does not turn it into "choose a voice" and drop it.
+      if(cur&&!seen) h+='<option value="'+esc(cur)+'" selected>'+esc(cur)+' (not installed)</option>';
+      return h;
+    }
+    var h='<div class="pn">Voice seasons</div>'
+      +'<p class="hint">A season hands every occasion to one voice for those dates, every year. '
+      +'An end before its start runs over New Year. Where two overlap, the shorter one wins. '
+      +'An occasion set to keep its own voice ignores seasons.</p>';
+    if(!rows.length) h+='<p class="hint">No seasons yet.</p>';
+    rows.forEach(function(r,i){
+      h+='<div class="row seasonrow" data-i="'+i+'"><select class="s-voice">'+opts(r.slug)+'</select>'
+        +'<input class="s-from" value="'+esc(r.from)+'" placeholder="10-01" maxlength="5">'
+        +'<span class="hint">to</span>'
+        +'<input class="s-to" value="'+esc(r.to)+'" placeholder="10-31" maxlength="5">'
+        +'<button type="button" class="del s-del">Remove</button></div>';
+    });
+    if(keep.length) h+='<p class="hint">Also kept as written, because this page can&rsquo;t read it: '+esc(keep.join('; '))+'</p>';
+    h+='<button type="button" class="s-add">Add a season</button>'
+      +'<button type="button" class="s-save">Save seasons</button> <span class="hint s-msg"></span>';
+    box.innerHTML=h;
+
+    // The rows as currently typed - so Add and Remove never throw away an edit
+    // that has not been saved yet.
+    function current(){
+      return [].map.call(box.querySelectorAll('.seasonrow'),function(row){
+        return {slug:row.querySelector('.s-voice').value,
+                from:row.querySelector('.s-from').value.trim(),
+                to:row.querySelector('.s-to').value.trim()};
+      });
+    }
+    [].forEach.call(box.querySelectorAll('.s-del'),function(b){
+      b.onclick=function(){
+        var i=+b.parentNode.getAttribute('data-i'), cur=current();
+        cur.splice(i,1); drawSeasons(box,cur,packs,keep);
+      };
+    });
+    box.querySelector('.s-add').onclick=function(){
+      var cur=current(); cur.push({slug:'',from:'',to:''}); drawSeasons(box,cur,packs,keep);
+    };
+    box.querySelector('.s-save').onclick=function(e){
+      var btn=e.target, msg=box.querySelector('.s-msg'), bad='', parts=[];
+      var mmdd=/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+      current().forEach(function(r){
+        if(!r.slug&&!r.from&&!r.to) return;                  // an empty new row
+        if(!r.slug) bad='Pick a voice for every season.';
+        else if(!mmdd.test(r.from)||!mmdd.test(r.to)) bad='Dates are month-day, like 10-01.';
+        parts.push(r.from+'..'+r.to+'='+r.slug);
+      });
+      var s=parts.concat(keep).join(';');
+      // The device keeps 127 characters of rules and cuts the rest off - which
+      // would silently lose the last season. Refused here instead.
+      if(!bad&&s.length>127) bad='That is more than the reader can keep (127 characters of rules). Remove a season.';
+      if(bad){ msg.textContent=bad; return; }
+      btn.disabled=true; msg.textContent='Saving…';
+      fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+                     body:'vseason='+encodeURIComponent(s)})
+        .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return loadOccasions(); })
+        .catch(function(err){ btn.disabled=false; msg.textContent='Could not save: '+err.message; });
+    };
+  }
+  function setView(v){
+    OCC_VIEW=v;
+    try{ localStorage.setItem('mm-occ-view',v); }catch(e){}
+    occHash();
+    renderCalendar(OCC);
+  }
+  // #occ/<view>[/YYYY-MM] <-> OCC_VIEW and the month shown. The month is kept
+  // ABSOLUTE in the address (a bookmark of March 2027 means March 2027 next
+  // week too) and turned into CAL_MONTH's offset once today is known.
+  var CAL_TARGET=null;
+  function calYM(){
+    var t=todayNum(); if(t===null) return null;
+    var d=numDate(t), b=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+CAL_MONTH,1));
+    return b.getUTCFullYear()+'-'+pad(b.getUTCMonth()+1);
+  }
+  function occHash(){
+    if(location.hash.slice(1).split('/')[0]!=='occ') return;
+    var h='occ/'+OCC_VIEW;
+    if(OCC_VIEW==='month'&&CAL_MONTH){ var ym=calYM(); if(ym) h+='/'+ym; }
+    if(location.hash.slice(1)!==h) location.hash=h;
+  }
+  function occRoute(){
+    var p=location.hash.slice(1).split('/');
+    if(p[0]!=='occ') return;
+    if(['list','timeline','month'].indexOf(p[1])>=0) OCC_VIEW=p[1];
+    CAL_TARGET=(p[1]==='month'&&/^\d{4}-\d\d$/.test(p[2]||''))?p[2]:null;
+    if(!CAL_TARGET&&p[1]==='month') CAL_MONTH=0;
+    renderCalendar(OCC);
+  }
+  window.mmOccRoute=occRoute;
+  // A bookmark straight into a view or a month.
+  if(location.hash.slice(1).split('/')[0]==='occ') occRoute();
+  // Back to the list, on that card - the calendars show, the list is where
+  // things get changed.
+  function openInList(slot){
+    setView('list');
+    var c=occgrid.querySelector('.occ[data-slot="'+slot+'"]');
+    if(!c) return;
+    c.scrollIntoView({block:'center'});
+    c.classList.add('flash');
+    setTimeout(function(){ c.classList.remove('flash'); },1600);
+  }
+  document.getElementById('occview').onclick=function(e){
+    var b=e.target.closest('button'); if(b) setView(b.getAttribute('data-v'));
+  };
+
+  function dateValue(o){
+    var mm=('0'+o.month).slice(-2), dd=('0'+o.day).slice(-2);
+    return o.annual ? (mm+'-'+dd) : (o.year+'-'+mm+'-'+dd);
+  }
+  function whenText(o){
+    var s=o.annual ? (dateValue(o)+' every year') : dateValue(o);
+    if(o.span_days) s+=', for '+(o.span_days+1)+' days';
+    return s;
+  }
+  // Built from numbers and fixed words only, so it is safe as innerHTML - no
+  // stored text reaches it. Phase rather than raw days, because "-3 days away"
+  // is not a sentence and, mid-trip, is not even the right question.
+  function phaseText(o){
+    // A pushed record whose name one of your own already uses is kept but never
+    // counted, so the device sends no days for it - which read as "the reader
+    // doesn't know today's date yet", a wrong reason for a right silence.
+    if(o.shadowed) return 'not used &mdash; your own is used instead';
+    if(o.phase==='during') return '<b>happening now</b>'+(o.day_of?(' &mdash; day '+o.day_of):'');
+    if(o.phase==='tail')   return 'just finished';
+    if(typeof o.days!=='number') return 'the reader doesn&rsquo;t know today&rsquo;s date yet';
+    if(o.days===0)  return '<b>today</b>';
+    if(o.days< 0)   return 'passed';
+    return '<b>'+o.days+'</b> day'+(o.days===1?'':'s')+' away';
+  }
+
+  // Somebody's display name from their slug. Falls back to the slug itself, and
+  // that fallback is the case that matters: an occasion can still name a person
+  // who has since been removed on the People tab, and a chip that rendered blank
+  // would make "the reader stopped saying a name" impossible to work out from
+  // the one page where it is visible.
+  function personLabel(id){
+    var ppl=window.MM_PEOPLE||[];
+    for(var i=0;i<ppl.length;i++) if(ppl[i].id===id) return ppl[i].label||ppl[i].id;
+    return id;
+  }
+
+  // What the reader will actually SAY about whose it is - the same sentence the
+  // console prints, for the same reason.
+  //
+  // THE LIST IS NOT THE SENTENCE, and that gap is the whole surprise in this
+  // feature: three names is a perfectly good record that names nobody out loud,
+  // because three or more cannot be spliced and fall back to a neutral line.
+  // Somebody who picked three people, saw three chips and was told nothing
+  // would find out at the next tap, which is finding out too late - so this is
+  // shown live, beside the picking, and it is the only claim on the card that
+  // gets the page's foreground colour.
+  //
+  // Built from esc()'d names and fixed words only, so it is safe as innerHTML.
+  //
+  // `terse` drops the explanations, for the collapsed row. The row's job is to
+  // let somebody NOTICE that the sentence is not the one they wanted; the
+  // editor's job is to explain why - and a paragraph repeated on every card in
+  // the list would stop being read on the first one.
+  function saidAs(list,group,terse){
+    var g=(group||'').trim();
+    if(g) return 'Said as <b>&ldquo;'+esc(g)+'&rsquo;s&rdquo;</b>.'+(terse?'':' '
+      +'<em>A group name is an ordinary name. If this reader has no recording of '
+      +'it yet, the line just leaves it out &mdash; nothing breaks, and you can '
+      +'record it later.</em>');
+    if(!list.length) return 'Names nobody.';
+    if(list.length===1)
+      return 'Said as <b>&ldquo;'+esc(personLabel(list[0]))+'&rsquo;s&rdquo;</b>.';
+    // Only the LAST name inflects: "Mom and Dad's", never "Mom's Dad's".
+    if(list.length===2)
+      return 'Said as <b>&ldquo;'+esc(personLabel(list[0]))+' and '
+        +esc(personLabel(list[1]))+'&rsquo;s&rdquo;</b>.';
+    return '<b>Three or more can&rsquo;t be run together into one phrase</b> &mdash; '
+      +'this names nobody until they are given one name of their own.'+(terse?'':' '
+      +'<em>Whatever you&rsquo;d call them out loud goes in &ldquo;Call them&rdquo; '
+      +'below.</em>');
+  }
+
+  function loadOccasions(){
+    // DRAW FIRST, DECORATE AFTER. This used to wait for five answers before
+    // drawing anything, one of them GET /api/time - which builds a whole spoken
+    // preview and took ~3 s on the bench - so the tab opened empty and the
+    // feed's countdowns appeared seconds later, easy to miss entirely.
+    // Now: a visible "loading" straight away, feeds and occasions asked for
+    // together, the list drawn the moment it arrives (it carries `today`
+    // itself), and the voice names - which only label things - re-drawn in
+    // when they land.
+    if(!loadOccasions.done){
+      occgrid.innerHTML='<span class="hint">Loading countdowns&hellip;</span>';
+      feedgrid.innerHTML='<span class="hint">Loading calendars&hellip;</span>';
+    }
+    var voice=fetch('/api/voice',{cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(v){ OCC_VOICE=v; })
+      .catch(function(){ OCC_VOICE=null; });
+    var labels=fetch('/api/names',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+      .then(function(n){ VOICE_LABEL={}; ((n&&n.voices)||[]).forEach(function(v){ VOICE_LABEL[v.slug]=v.label||v.slug; }); })
+      .catch(function(){});
+    var feeds=fetch('/api/feeds',{cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(d){ FEEDS=d.feeds||[]; renderFeeds(d); })
+      .catch(function(){ feedgrid.innerHTML='<span class="hint">Could not reach the device.</span>'; });
+    var occs=fetch('/api/occasions',{cache:'no-store'}).then(function(r){return r.json();});
+    // Rows name the feed that placed them, so wait for the (fast) feed list,
+    // but nothing slower.
+    return Promise.all([occs,feeds]).then(function(res){
+        var d=res[0];
+        OCC_TODAY=d.today||null; OCC=d; loadOccasions.done=true; renderOccasions(d);
+        // Voices only label; draw them in when they arrive.
+        return Promise.all([voice,labels]).then(function(){
+          // Never under somebody's typing: an open editor keeps its DOM.
+          if(OCC===d && !occgrid.querySelector('input.f-label')) renderOccasions(d); });
+      })
+      .catch(function(){
+        occgrid.innerHTML='<span class="hint">Could not reach the device.</span>'; });
+  }
+
+  function editOccasion(c,o){
+    var sub=(o.table==='sub');
+    // The owner list this card works on, and the ONLY place the order lives
+    // while it is open: the chips are drawn from it, the arrows splice it, and
+    // Save reads it back. Nothing else remembers the order, so there is nothing
+    // for it to fall out of step with.
+    //
+    // The device builds `owners` through the same accessors the countdown uses,
+    // so a record that only ever had the single `owner` field arrives here as a
+    // list of one - no special case, and none wanted.
+    //
+    // The cap comes from the device (`owners_max`) rather than being typed in
+    // here, for the reason `user_max` already does: a page that knew the number
+    // would go on offering one more name after the constant moved, and the only
+    // sign would be a save that came back shorter than it went out.
+    var owners=(o.owners||[]).slice(), omax=OCC.owners_max||4;
+    var h='<div class="row"><label>Called</label><input class="f-label" value="'+esc(o.label)+'" maxlength="31"></div>'
+      +'<div class="row"><label>Emoji</label><input class="f-icon" value="'+esc(o.icon)+'" maxlength="15"></div>';
+    // A subscribed record's date is written by whatever produces it and
+    // rewritten every refresh - so it is not offered here. Showing a field that
+    // quietly reverts is worse than not showing it: it reads as the device
+    // having ignored you. The same argument covers its owners, further down.
+    if(!sub) h+='<div class="row"><label>Date</label><input class="f-date" value="'+esc(dateValue(o))+'" maxlength="10" placeholder="10-31"></div>';
+    h+='<div class="row"><label>Starts talking</label><input class="f-lead" type="number" min="0" max="3650" value="'+(o.lead_days||0)+'"></div>'
+      +'<div class="row"><label>Keeps talking</label><input class="f-trail" type="number" min="0" max="3650" value="'+(o.trail_days||0)+'"></div>';
+    if(!sub) h+='<div class="row"><label>Lasts (days)</label><input class="f-span" type="number" min="1" max="366" value="'+((o.span_days||0)+1)+'"></div>';
+    h+='<div class="row"><label>Voice</label><input class="f-theme" value="'+esc(o.theme)+'" placeholder="'+esc(o.id)+'" maxlength="15"></div>';
+    // WHOSE. A subscribed record's owners are written by whatever produces it
+    // and rewritten on every refresh, so they are shown and not offered - a
+    // field that quietly reverts reads as the device having ignored you.
+    //
+    // The GROUP NAME is offered on both, and that is not an inconsistency. No
+    // feed document sets it (docs/feed-format.md has no such field) and nothing
+    // in feedsync.c assigns it, so it survives a refresh exactly the way a
+    // label or a voice does - and an anniversary pushed with three celebrants
+    // is precisely the record that needs one.
+    if(!sub){
+      h+='<div class="row"><label>Whose</label><div class="owns"></div></div>'
+        +'<div class="row"><label>Add</label><select class="addown"></select></div>';
+    } else {
+      h+='<div class="row"><label>Whose</label><span class="hint">'
+        +(owners.length?esc(owners.map(personLabel).join(', ')):'nobody')
+        +' &mdash; from '+esc(sourceName(o))+'</span></div>';
+    }
+    h+='<div class="row"><label>Call them</label><input class="f-group" value="'+esc(o.group)+'" placeholder="the-gang" maxlength="15"></div>'
+      +'<div class="said"></div>'
+      +'<label class="chk"><input type="checkbox" class="f-only"'+(o.owners_only?' checked':'')+'>Only count down on their own cards</label>'
+      +'<p class="hint">'+(sub
+        ? 'The date and whose it is come from '+esc(sourceName(o))+', and are rewritten whenever that refreshes. A name, an emoji, a voice, a lead time or a name for the group set here survives that.'
+        : 'Leave the voice empty to use the short name. &ldquo;Keeps talking&rdquo; is how long after the day it still mentions it. &ldquo;Call them&rdquo; replaces the list of names with one of your own &mdash; lower-case letters, digits and dashes, like a person&rsquo;s short name.')+'</p>'
+      +'<button type="button" class="go">Save</button><button type="button" class="cx">Cancel</button>';
+    c.innerHTML=h;
+
+    // Redrawn whole from `owners` on every change rather than patched in place.
+    // With at most four chips it costs nothing, and patching is exactly how the
+    // arrows and the array end up disagreeing about which name is second - the
+    // one thing this widget exists to get right.
+    function drawOwners(){
+      var box=c.querySelector('.owns'); if(!box) return;
+      var oh='';
+      if(!owners.length) oh='<span class="hint">Nobody yet.</span>';
+      owners.forEach(function(id,i){
+        oh+='<span class="own"><span class="onm">'+esc(personLabel(id))+'</span>'
+          +'<button type="button" class="up" data-i="'+i+'" title="Say this one earlier"'+(i?'':' disabled')+'>&uarr;</button>'
+          +'<button type="button" class="dn" data-i="'+i+'" title="Say this one later"'+(i<owners.length-1?'':' disabled')+'>&darr;</button>'
+          +'<button type="button" class="rm" data-i="'+i+'" title="Take them off">&times;</button></span>';
+      });
+      box.innerHTML=oh;
+      [].forEach.call(box.querySelectorAll('button'),function(b){
+        b.onclick=function(){
+          var i=parseInt(b.getAttribute('data-i'),10);
+          if(b.className==='up')      owners.splice(i-1,0,owners.splice(i,1)[0]);
+          else if(b.className==='dn') owners.splice(i+1,0,owners.splice(i,1)[0]);
+          else                        owners.splice(i,1);
+          redraw();
+        };
+      });
+    }
+
+    // Offers only people who are NOT already on the list, and offers nobody at
+    // all once the list is full. The device's occ_owners_set() drops duplicates
+    // and truncates silently by design - it is the one writer that keeps the
+    // stored fields in step, so it cannot afford to fail - which means a page
+    // that allowed either would show a save coming back different from what
+    // went out with nothing on screen to explain the difference.
+    function drawAdd(){
+      var s=c.querySelector('.addown'); if(!s) return;
+      var full=owners.length>=omax;
+      var oh='<option value="">'+(full
+        ? 'that&rsquo;s as many as one occasion holds'
+        : 'add somebody&hellip;')+'</option>';
+      if(!full)
+        (window.MM_PEOPLE||[]).forEach(function(p){
+          if(owners.indexOf(p.id)>=0) return;
+          oh+='<option value="'+esc(p.id)+'">'+esc(p.label||p.id)+'</option>';
+        });
+      s.innerHTML=oh;
+      s.disabled=full;
+      s.onchange=function(){
+        if(!s.value) return;
+        owners.push(s.value);   // appended, because last is where a new name is
+        redraw();               // said unless somebody moves it
+      };
+    }
+
+    function redraw(){
+      drawOwners(); drawAdd();
+      var g=c.querySelector('.f-group');
+      c.querySelector('.said').innerHTML=saidAs(owners,g?g.value:'');
+    }
+    // As it is typed, not on blur: the sentence above is the answer to "what
+    // happens if I put this here", and an answer that arrives after you have
+    // moved on is not one.
+    var gin=c.querySelector('.f-group');
+    if(gin) gin.oninput=redraw;
+    redraw();
+
+    c.querySelector('.go').onclick=function(e){
+      var btn=e.target, f={slot:o.slot};
+      f.label      =c.querySelector('.f-label').value;
+      f.icon       =c.querySelector('.f-icon').value;
+      f.lead_days  =c.querySelector('.f-lead').value;
+      f.trail_days =c.querySelector('.f-trail').value;
+      f.theme      =c.querySelector('.f-theme').value;
+      f.owners_only=c.querySelector('.f-only').checked?1:0;
+
+      // A group name is an ORDINARY NAME - same directory, same two forms - so
+      // it is shaped like a person's short name and checked for that here, as
+      // well as on the device, so a typo is answered beside the field instead
+      // of coming back as a 400 with no context.
+      //
+      // Shape only. Whether the device can SAY it is deliberately not asked:
+      // one with no recording is simply left out of the line, the sentence
+      // finishes without it, and nothing is stored wrong. Refusing a name the
+      // catalogue has not heard of would be this page arguing with a household
+      // about a decision they have already made - and typing the name is how
+      // somebody discovers they want it. The line above the field says what
+      // will happen instead, which is the part that is actually owed.
+      var g=(c.querySelector('.f-group').value||'').trim().toLowerCase();
+      if(g && !/^[a-z0-9-]{1,15}$/.test(g)){
+        btn.textContent='letters, digits, dashes';
+        setTimeout(function(){ btn.textContent='Save'; },2500); return;
+      }
+      f.group=g||'-';
+
+      if(!sub){
+        var dv=c.querySelector('.f-date').value.trim();
+        // Checked here as well as on the device, so a typo is answered beside
+        // the field instead of coming back as a 400 with no context.
+        if(!/^(\d{4}-)?\d{1,2}-\d{1,2}$/.test(dv)){
+          btn.textContent='needs a date';
+          setTimeout(function(){ btn.textContent='Save'; },2000); return;
+        }
+        f.date=dv;
+        // Stored as days AFTER the first, so this is n-1. The field asks the
+        // question the Trip tab asks - "how many days" - and 1 is a single day.
+        f.span_days=Math.max(0,(parseInt(c.querySelector('.f-span').value,10)||1)-1);
+        // ONE COMMA-SEPARATED FIELD, in the order the chips are in. Not a
+        // repeated one: the device's form reader takes the first `owners=` and
+        // stops at the next '&', so `owners=mom&owners=dad` would arrive as
+        // "mom" with the rest gone and a cheerful 200 back. Same spelling as a
+        // person's "Also called" list posts, and as the console takes.
+        //
+        // "-" for an empty list. The device would read a bare `owners=` as
+        // present-and-empty and clear it correctly, so this is not load-bearing
+        // - it is the spelling every other "nobody" on these routes uses, and a
+        // wire form that reads the same in a log as it does in the console is
+        // worth more than one saved character.
+        f.owners=owners.length?owners.join(','):'-';
+      }
+      btn.disabled=true; btn.textContent='…';
+      post('/api/occasion',f).then(loadOccasions)
+        .catch(function(){ btn.textContent='failed'; btn.disabled=false; });
+    };
+    c.querySelector('.cx').onclick=loadOccasions;
+  }
+
+  function renderOccasions(d){
+    occgrid.innerHTML='';
+    if(!(d.occasions||[]).length){
+      occgrid.innerHTML='<span class="hint">Nothing yet.</span>'; return;
+    }
+    // Sorted here, not on the device: slot order is how they are STORED, and
+    // "which is next" moves every day while the slots never do.
+    rowsSorted(d).forEach(function(o){
+      var c=document.createElement('div');
+      c.className='occ'+(o.table==='sub'?' sub':'')+(speaking(o)?'':' quiet');
+      c.setAttribute('data-slot',o.slot);
+
+      var tag='';
+      if(o.table==='trip')     tag='<span class="tag">the trip</span>';
+      else if(o.table==='sub') tag='<span class="tag">'+esc(sourceName(o))+'</span>';
+      // A subscribed record whose name the household's own table already uses
+      // is kept but never spoken. Saying so is the only way anybody could work
+      // out why a countdown they can see says nothing.
+      if(o.shadowed) tag+='<span class="tag">hidden by your own</span>';
+
+      // Whose it is, on the row and not only inside the editor. It is a
+      // sentence the household chose and it can go wrong quietly - three names
+      // silently naming nobody, an order that reads backwards - and neither is
+      // something anybody would think to open an editor to check. Shown only
+      // when there is something to show, so Christmas does not gain a line
+      // saying it belongs to no one.
+      var whose=((o.owners||[]).length||o.group)
+        ? '<div class="when">'+saidAs(o.owners||[],o.group,true)+'</div>' : '';
+
+      c.innerHTML='<div class="pn">'+esc(occIcon(o))+' '+esc(o.label||o.id)
+          +' <span class="pid">'+esc(o.id)+'</span>'+tag+'</div>'
+        +'<div class="when">'+esc(whenText(o))+' &middot; '+phaseText(o)+'</div>'
+        +(stateHtml(o,d.active)?'<div class="when">'+stateHtml(o,d.active)+'</div>':'')
+        +whose
+        +cueLine(o)
+        +(speaking(o)?''
+          :'<div class="when">'+(o.user_off?'You turned this off.':'Switched off.')+'</div>')
+        +'<div class="acts"></div>';
+
+      var acts=c.querySelector('.acts');
+      if(!o.editable){
+        acts.innerHTML='<span class="hint">Set on the Trip tab &mdash; it is a device setting, not a record.</span>';
+      } else {
+        var eb=document.createElement('button'); eb.type='button'; eb.textContent='Edit';
+        eb.onclick=function(){ editOccasion(c,o); };
+        acts.appendChild(eb);
+
+        var tb=document.createElement('button'); tb.type='button';
+        tb.textContent=speaking(o)?'Turn off':'Turn on';
+        tb.onclick=function(){
+          var f={slot:o.slot};
+          if(o.table==='sub') f.user_off=speaking(o)?1:0;   // see speaking()
+          else                f.enabled =speaking(o)?0:1;
+          tb.disabled=true;
+          post('/api/occasion',f).then(loadOccasions);
+        };
+        acts.appendChild(tb);
+
+        if(o.table==='user'){
+          var db=document.createElement('button'); db.type='button'; db.className='del';
+          db.textContent='Delete';
+          db.onclick=function(){
+            if(!confirm('Delete "'+(o.label||o.id)+'"? This can’t be undone.')) return;
+            post('/api/occasion/delete',{slot:o.slot}).then(loadOccasions);
+          };
+          acts.appendChild(db);
+        } else {
+          // No delete, because the device refuses one - and it is right to. The
+          // source would put it straight back, and a delete button that
+          // silently un-deletes itself is worse than no delete button.
+          var n=document.createElement('div'); n.className='hint';
+          n.innerHTML=(o.feed_num===OCC.people_feed)
+            ? 'Comes from somebody on the People tab &mdash; remove them to remove this.'
+            : 'Comes from a feed &mdash; unsubscribe it below to remove this.';
+          c.appendChild(n);
+        }
+      }
+      occgrid.appendChild(c);
+    });
+    renderCalendar(d);
+  }
+
+  function renderFeeds(d){
+    feedgrid.innerHTML='';
+    if(!(d.feeds||[]).length){
+      feedgrid.innerHTML='<span class="hint">Not following any calendars.</span>'; return;
+    }
+    (d.feeds||[]).forEach(function(f){
+      var c=document.createElement('div');
+      c.className='occ'+(f.enabled?'':' quiet');
+      c.innerHTML='<div class="pn">'+esc(f.label||f.id)
+          +' <span class="pid">'+esc(f.id)+'</span>'
+          +'<span class="tag'+(f.may_manage?' manage':'')+'">'
+          +(f.may_manage?'may add people here':'dates only')+'</span></div>'
+        +'<div class="when">'+esc(f.url||'(no address)')+'</div>'
+        +'<div class="used">'+f.occasions+' countdown(s) from this'
+          +(f.checked_at?'':' &middot; never fetched yet')+'</div>'
+        +(f.enabled?''
+          :'<div class="hint">Not refreshing. What it already added stays until you forget it.</div>')
+        +'<div class="acts"></div>';
+
+      var acts=c.querySelector('.acts');
+      var tb=document.createElement('button'); tb.type='button';
+      tb.textContent=f.enabled?'Stop following':'Follow again';
+      tb.onclick=function(){
+        tb.disabled=true;
+        post('/api/feed',{num:f.num,enabled:f.enabled?0:1}).then(loadOccasions);
+      };
+      acts.appendChild(tb);
+
+      // Reset: the way back from changes made by accident. A plain refresh
+      // deliberately KEEPS the household's choices, so this is its own button,
+      // and it says exactly what it undoes before it does it.
+      var rb=document.createElement('button'); rb.type='button';
+      rb.textContent='Reset to defaults';
+      rb.onclick=function(){
+        var msg='Reset "'+(f.label||f.id)+'" to how the calendar publishes it?'
+          +'\n\nEvery countdown it added goes back to its published name, emoji, theme and on/off,'
+          +' undoing any changes made here. Countdowns you added yourself are not touched.';
+        if(!f.enabled) msg+='\n\nIt will also start following this calendar again.';
+        if(!confirm(msg)) return;
+        rb.disabled=true; rb.textContent='Resetting…';
+        post('/api/feed/reset',{num:f.num}).then(function(j){
+          if(j&&j.ok){ loadOccasions(); return; }
+          rb.textContent='Could not reach it'; rb.title=(j&&(j.why||j.result))||'';
+          setTimeout(function(){ rb.textContent='Reset to defaults'; rb.disabled=false; },3000);
+        }).catch(function(){
+          rb.textContent='Failed'; setTimeout(function(){ rb.textContent='Reset to defaults'; rb.disabled=false; },3000);
+        });
+      };
+      acts.appendChild(rb);
+
+      var db=document.createElement('button'); db.type='button'; db.className='del';
+      db.textContent='Forget';
+      db.onclick=function(){
+        // Said BEFORE, not after. Forgetting a feed takes every countdown it
+        // placed with it - deliberately, on the device - and a page that only
+        // reported that afterwards could only apologise for it.
+        var msg='Forget "'+(f.label||f.id)+'"?';
+        if(f.occasions) msg+='\n\nThe '+f.occasions+' countdown(s) it added go with it.';
+        msg+='\n\nIts number is retired: re-subscribing later gets a new one.';
+        if(!confirm(msg)) return;
+        post('/api/feed/delete',{num:f.num}).then(loadOccasions);
+      };
+      acts.appendChild(db);
+      feedgrid.appendChild(c);
+    });
+  }
+
+  document.getElementById('addoBtn').onclick=function(e){
+    var id=document.getElementById('newoid').value.trim().toLowerCase();
+    var label=document.getElementById('newolabel').value.trim();
+    var date=document.getElementById('newodate').value.trim();
+    var lead=document.getElementById('newolead').value;
+    if(!/^[a-z0-9-]{1,15}$/.test(id)){
+      occerr.textContent='Short name must be lower-case letters, digits or dashes (1-15).'; return;
+    }
+    if(!/^(\d{4}-)?\d{1,2}-\d{1,2}$/.test(date)){
+      occerr.textContent='Date must be 10-31 (every year) or 2027-01-19 (once).'; return;
+    }
+    // The device wants a slot and the page has the whole table in hand, so it
+    // picks the lowest free one in the household's own range. Deliberately not
+    // a "give me a free slot" call on the device: slot numbers are what a
+    // band's "already spoken today" marks are indexed by, so the fewer things
+    // that can hand one out, the better. Two browsers adding at once would
+    // collide - on a household LAN page that is a re-type, not a loss.
+    var used={};
+    (OCC.occasions||[]).forEach(function(o){ used[o.slot]=1; });
+    var slot=0;
+    for(var s=1;s<(OCC.user_max||16);s++) if(!used[s]){ slot=s; break; }
+    if(!slot){
+      occerr.textContent='Your own slots are all full - delete one first.'; return;
+    }
+    var btn=e.target; btn.disabled=true;
+    post('/api/occasion',{slot:slot,id:id,label:label||id,date:date,lead_days:lead})
+      .then(function(){
+        document.getElementById('newoid').value='';
+        document.getElementById('newolabel').value='';
+        document.getElementById('newodate').value='';
+        occerr.textContent='Added.';
+        loadOccasions();
+      })
+      .catch(function(){ occerr.textContent='The device refused that one.'; })
+      .then(function(){ btn.disabled=false; });
+  };
+
+  document.getElementById('addfBtn').onclick=function(e){
+    var id=document.getElementById('newfid').value.trim().toLowerCase();
+    var url=document.getElementById('newfurl').value.trim();
+    var label=document.getElementById('newflabel').value.trim();
+    var kind=document.getElementById('newfkind').value;
+    if(!/^[a-z0-9-]{1,23}$/.test(id)){
+      feederr.textContent='Short name must be lower-case letters, digits or dashes.'; return;
+    }
+    if(!/^https?:\/\//.test(url)){
+      feederr.textContent='The address has to start with https:// or http://'; return;
+    }
+    // No default, on purpose, and the device refuses a subscription that does
+    // not say what the feed may do. An option somebody can leave alone is not a
+    // consent step - and the one they would leave alone is the one that hands
+    // over the household.
+    if(!kind){ feederr.textContent='Choose what this calendar is allowed to do.'; return; }
+    if(kind==='manage' && !confirm('"'+(label||id)+'" will be able to add people to this reader and put names on them.\n\nOnly do this for a calendar you keep yourself.')) return;
+
+    var btn=e.target; btn.disabled=true;
+    post('/api/feed',{id:id,url:url,label:label||id,kind:kind})
+      .then(function(r){
+        document.getElementById('newfid').value='';
+        document.getElementById('newfurl').value='';
+        document.getElementById('newflabel').value='';
+        document.getElementById('newfkind').value='';
+        feederr.textContent='Following as feed '+r.num+'. Nothing is fetched yet.';
+        loadOccasions();
+      })
+      .catch(function(){ feederr.textContent='The device refused that one.'; })
+      .then(function(){ btn.disabled=false; });
+  };
+
+  // People first: band cards render a person dropdown, so the list has to
+  // exist before the first render or every card comes up saying nobody.
+  loadPeople();
+  loadOccasions();
 
   // --- live updates ------------------------------------------------------
   // The device can't call us, so the page asks - but /api/bands is ~540 bytes
@@ -384,6 +2485,11 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
     // isn't rebuilt under you every two seconds.
     var helpEl=document.getElementById('helpnote'),
         helpTx=document.getElementById('helptext'), lastHelp=null;
+    var devEl=document.getElementById('devnote'), devTx=document.getElementById('devtext');
+    function setDev(d){
+      d = d || '';
+      if(devEl){ devTx.textContent=d; devEl.hidden=!d; }
+    }
     function setHelp(msg){
       msg = msg || '';
       if(msg===lastHelp) return;
@@ -440,7 +2546,13 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
       // render() does grid.innerHTML='' - it destroys and rebuilds every card.
       // Refreshing mid-edit would wipe a half-typed name, so leave the DOM
       // alone while an editor is open and pick it up on the next poll.
-      if(document.querySelector('.nn')) return;
+      // The "New band scanned" box is different: it appears on its own and can
+      // sit there untouched, and pausing for it froze the page at the first
+      // unknown band - later taps never showed. So it holds the refresh only
+      // while somebody is actually using it (focus in it, or a name typed).
+      if(document.querySelector('.band .nn')) return;
+      var nb=document.querySelector('.newband');
+      if(nb && (nb.contains(document.activeElement) || (nb.querySelector('.nn')||{}).value)) return;
       var my=++gen;                            // a reply we gave up on gets no vote
       inFlight=true; sentAt=Date.now();
       fetch('/api/scan',{cache:'no-store'}).then(function(r){return r.json();})
@@ -453,6 +2565,7 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
           }
           setState(null);
           setHelp(s.help);
+          setDev(s.dev);
           if(lastN===null){ lastN=s.n; return; }   // first reply: sync, don't re-fetch
           if(s.n!==lastN){ lastN=s.n; load(); }
         })
@@ -479,6 +2592,119 @@ background:var(--btn2Bg);color:var(--btn2Fg);font-weight:normal;}
   })();
 
   // Reboot, so you don't have to go and unplug it.
+  // Hand over time and zone whenever this page opens. Idempotent, and the
+  // reader declines if it is already synced - so a device that has lost its
+  // clock is fixed by somebody simply opening the page, with nothing to press.
+  fillZones();
+  sendClock(false);
+  var cb=document.getElementById('clockBtn');
+  if(cb) cb.addEventListener('click',function(){ sendClock(true); });
+  var ts=document.getElementById('tzSel');
+  if(ts) ts.addEventListener('change',function(){ sendClock(true); });
+
+  var wr=document.getElementById('wifiRep');
+  if(wr){
+    fetch('/api/wifi-report',{cache:'no-store'})
+      .then(function(r){ return r.text(); })
+      .then(function(t){ wr.textContent = t || '(nothing recorded)'; })
+      .catch(function(){ wr.textContent = 'Could not read the report.'; });
+
+    var wc=document.getElementById('wifiCopyBtn'), wm=document.getElementById('wifiCopyMsg');
+    // navigator.clipboard exists ONLY in a secure context. This page is plain
+    // HTTP, on 192.168.4.1 or a LAN address, so on most phones the modern API
+    // is simply undefined and calling it does nothing at all - no error, no
+    // copy, no clue. On a page whose entire job is getting information out of
+    // a house we cannot reach, a button that silently does nothing is the
+    // worst thing we could ship. execCommand is deprecated and is the one that
+    // actually works here, so it is the fallback and it is load-bearing.
+    function copyFallback(txt){
+      var ta=document.createElement('textarea');
+      ta.value=txt;
+      ta.setAttribute('readonly','');
+      ta.style.position='fixed'; ta.style.top='0'; ta.style.opacity='0';
+      document.body.appendChild(ta);
+      ta.select();
+      try{ ta.setSelectionRange(0,txt.length); }catch(e){}
+      var ok=false;
+      try{ ok=document.execCommand('copy'); }catch(e){ ok=false; }
+      document.body.removeChild(ta);
+      return ok;
+    }
+    if(wc) wc.onclick=function(){
+      var txt=wr.textContent||'';
+      function done(ok){
+        wm.textContent = ok ? ' copied \u2014 now paste it into your email'
+                            : ' could not copy \u2014 press and hold the text above to select it';
+      }
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(
+          function(){ done(true); },
+          function(){ done(copyFallback(txt)); });
+      } else {
+        done(copyFallback(txt));
+      }
+    };
+  }
+
+  // Check now: POST /api/check asks, GET /api/check says how it is going. The
+  // network task runs the same check the six-hour schedule does.
+  (function(){
+    var bp=document.getElementById('chkPacks'), bf=document.getElementById('chkFw'),
+        cm=document.getElementById('chkMsg');
+    if(!bp||!bf) return;
+    var timer=null, asked=false, lost=0;
+    var LBL={packs:[bp,'Getting packs & feeds'],firmware:[bf,'Checking firmware']};
+    function esc(t){ var d=document.createElement('div'); d.textContent=t; return d.innerHTML; }
+    function idle(){ bp.textContent='\u21e9 Get new packs & feeds'; bf.textContent='\u21e9 Check for new firmware'; }
+    function waitBack(){
+      // A firmware install restarts the reader: wait for it, then reload.
+      cm.textContent='The reader is restarting into the new firmware\u2026';
+      var tries=0, iv=setInterval(function(){
+        tries++;
+        fetch('/?ping='+Date.now(),{cache:'no-store'}).then(function(){
+          clearInterval(iv); cm.textContent='Back up \u2014 reloading\u2026';
+          setTimeout(function(){ location.reload(); },600);
+        }).catch(function(){ if(tries>45){ clearInterval(iv); cm.textContent='Still restarting \u2014 reload the page in a minute.'; } });
+      },2000);
+    }
+    function poll(){
+      clearTimeout(timer);
+      fetch('/api/check',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+        lost=0;
+        var hold=d.busy||d.syncing;
+        bp.disabled=bf.disabled=hold;
+        idle();
+        var L=LBL[d.busy?d.what:''];
+        if(L) L[0].textContent=L[1]+'\u2026'+(d.secs!=null?' ('+d.secs+' s)':'');
+        if(d.busy) cm.innerHTML=esc((d.stage||'working')[0].toUpperCase()+(d.stage||'working').slice(1))+'&hellip;';
+        else if(d.syncing) cm.innerHTML='The reader is busy with a sync of its own &mdash; the buttons come back when it finishes&hellip;';
+        else if(d.last) cm.textContent=d.last.msg;
+        else cm.textContent='';
+        if(d.last&&/restarting/.test(d.last.msg)&&asked){ asked=false; waitBack(); return; }
+        if(!d.busy) asked=false;
+        if(hold) timer=setTimeout(poll,2000);
+      }).catch(function(){
+        // Mid firmware check, a dropped connection is the reader restarting.
+        if(asked&&++lost>=2){ asked=false; waitBack(); return; }
+        if(asked) timer=setTimeout(poll,2000);
+        else cm.textContent='Could not reach the device.';
+      });
+    }
+    function ask(what){
+      bp.disabled=bf.disabled=true;
+      LBL[what][0].textContent=LBL[what][1]+'\u2026';
+      cm.innerHTML='Asking the reader&hellip;';
+      fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'what='+what})
+        .then(function(r){ return r.json(); }).then(function(j){
+          if(j.error){ cm.textContent=j.error; idle(); bp.disabled=bf.disabled=false; setTimeout(poll,3000); return; }
+          asked=(what==='firmware'); setTimeout(poll,700);
+        }).catch(function(){ cm.textContent='Could not reach the device.'; idle(); bp.disabled=bf.disabled=false; });
+    }
+    bp.onclick=function(){ ask('packs'); };
+    bf.onclick=function(){ ask('firmware'); };
+    poll();
+  })();
+
   var rb=document.getElementById('rebootBtn'), rm=document.getElementById('rebootMsg');
   if(rb) rb.onclick=function(){
     if(!confirm('Reboot the MagicMaker now?')) return;

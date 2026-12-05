@@ -51,12 +51,76 @@ and *not recorded yet* must not look alike.
 
 ---
 
+## Three feeds, and what each may touch
+
+A reader gets content from feeds, and they differ by **who maintains them** —
+which decides what each is allowed to do. This is the whole trust model, and it
+is short on purpose.
+
+| feed | maintained by | may supply | may never |
+|---|---|---|---|
+| **public** | the project | themes, names, cues — everything cleared for release | touch the calendar, touch `mine/` |
+| **private** | somebody who set the reader up | themes, names, cues **and a calendar** | touch `mine/` |
+| **personal** — `mine/` | the household, on the device | anything | be written by any feed, ever |
+
+The public feed does not exist yet, and that is fine. Nothing depends on it.
+
+### The private feed is the interesting one
+
+It is how a reader arrives already knowing things. Somebody sets it up — adds
+the trip, the birthdays, the family's names, the cues recorded for them — and
+publishes it to an unlisted URL that one household points at. From then on:
+
+- adding an occasion to the feed makes it appear on their reader
+- adding a name makes the reader able to say it
+- **nobody in that household ever has to open the configuration page**
+
+That last point is the requirement. A device given as a gift should work, and
+keep working, without its recipient learning what a `set.json` is.
+
+### What a feed may write, exactly
+
+Two switches per feed, both off unless the owner said otherwise:
+
+| switch | allows | default |
+|---|---|---|
+| **may replace sounds** | re-dressing an id something else already supplies | off |
+| **provides a calendar** | writing the subscription occasion table | off |
+
+And two absolutes, which are not switches because there is no answer but no:
+
+- **A feed may never write `mine/`.** Not with permission, not with a flag. It
+  is the one category that cannot be re-downloaded from anywhere, and a
+  manifest listing `mine/...` is either a mistake or an attack — both handled
+  the same way, by refusing.
+- **A feed may never write the owner's own occasions.** The subscription
+  calendar is a separate NVS namespace (`occs`, slots 16–31; see the v2 plan
+  §P2.4) precisely so that a push is *structurally* unable to reach what
+  somebody typed in. "The sync code is careful" is a promise; a different
+  namespace is not.
+
+### And what a push may never undo
+
+`OCC_F_USER_OFF`. If somebody turned Halloween off, the next refresh must not
+turn it back on — they would turn it off again, and eventually stop trusting
+the switch. A managed record may be replaced or deleted by its feed; that one
+bit survives regardless.
+
+### What feeds deliberately do not carry
+
+**Card enrolments.** Which sound a particular card plays is local, physical and
+personal — the card is in that house, and its owner chose. A feed that could
+reassign it would be reaching across the room. Feeds supply *what is available*;
+the household decides *what is where*.
+
+---
+
 ## Producer
 
 ### What you author
 
 ```
-<publisher>/<theme>/
+<theme>/                        (v2: one source, so no publisher segment)
 ├── set.json          identity + behaviour
 ├── cues/             tap sounds. Override core ids, or add new ones.
 ├── Program/          the device's own voice. `operational` only.
@@ -75,23 +139,92 @@ for what a complete set contains (26 clips for a strict countdown theme).
 ```json
 {
   "schema": 1,
-  "id": "spookyco/nightmare",
+  "id": "nightmare",
   "label": "Nightmare Before Christmas",
   "icon": "🎃",
   "strict": true,
   "countdown": true,
   "default": "chime",
   "hide": ["be-our-guest"],
-  "anim": { "chime": "ENCHANTED" }
+  "anim": { "chime": "ENCHANTED" },
+
+  "voice": "Jack Skellington",
+  "blurb": "Sepulchral, delighted, and never quite sure which holiday it is.",
+  "sample": "today-1"
 }
 ```
 
-`id` is **namespaced** — two publishers will both ship `halloween`. The
-namespace is the publisher; identity keys off their signing key.
+### `set.json` v1 — frozen
 
-`strict` refuses fallback to the shared bank, so a partial character set
-sounds sparse but consistently *him* rather than borrowing the narrator's
-"and counting" mid-sentence.
+The authoritative key list. **Everything else is v2's problem**, and adding a
+key later costs nothing (below).
+
+| key | type | meaning |
+|---|---|---|
+| `schema` | int | `1` |
+| `id` | string | flat, `/`-free, <16 bytes. The folder name. |
+| `label` | string | shown in the UI |
+| `icon` | string | one emoji, UTF-8 |
+| `strict` | bool | refuse the shared **countdown** bank (never cues) |
+| `countdown` | bool | does this theme count at all |
+| `default` | string | cue id this theme falls back to |
+| `hide` | string[] | core cue ids this character refuses |
+| `anim` | object | cue id -> animation name |
+| `suggests` | object | *hint only*: prefill a calendar entry. Never read at runtime. |
+| `voice` | string | who is speaking, for a person choosing between themes |
+| `blurb` | string | one line of character, ~80 chars. Shown under the label. |
+| `sample` | string | clip id to preview. Absent → the UI picks one it can find. |
+
+**`voice`, `blurb` and `sample` exist because a theme is not a folder name.**
+Choosing between `xmas` and `nightmare` from a bare dropdown asks somebody to
+remember what they recorded six months ago; choosing between *"Walt the
+Imagineer — warm, nostalgic, delighted you asked"* and *"Jack Skellington —
+sepulchral and never quite sure which holiday it is"*, each with a play button,
+does not.
+
+All three are optional and degrade in the usual direction. No `blurb` shows the
+label alone. No `sample` means the UI plays the first clip it can find in the
+set — `today-1`, then `preamble`, then anything — so the preview works before
+anybody records a purpose-made one.
+
+**The schema is OPEN.** A device ignores keys it does not recognise, so a
+future `publisher`, `roles`, `provides` or weighted-pool key is additive and
+never forces `schema: 2`. An older device meets a newer set and simply uses the
+parts it understands.
+
+**The authoring tool warns about keys it does not know.** That is what a closed
+schema was really buying — catching a typo'd key that would otherwise sit
+silently inert. Keep the known-key list in one file and have the validator read
+it, so the two cannot disagree.
+
+*(Tool action outstanding: the workbench validates a closed `SET_KEYS` and
+rejects unknowns. It should warn instead.)*
+
+`id` is **flat and `/`-free**, and that is a decision rather than an omission.
+Two publishers will both ship `halloween`, so uniqueness eventually needs a
+`publisher` key beside the id — but **not inside it**: an id ends up in NVS
+keys, URL construction, `safeJoin` arguments and band records, and a separator
+inside an identifier has to be escaped or validated at every one of those.
+
+v2 ships **no publisher concept at all** (single source), so the constraint is
+all that applies today: keep ids flat now, and adding `publisher` later is
+additive rather than a migration of the one thing that is expensive to change.
+
+> An **id** and a **reference** are different things. The id inside `set.json`
+> stays flat. A *reference from another document* — a calendar entry naming a
+> theme, a collection listing one — may be written `publisher/theme` once
+> publishers exist, because that is a lookup key rather than a stored
+> identifier. Sections below that show `spookyco/nightmare` are describing that
+> post-v2 world.
+
+`strict` refuses fallback to the shared **countdown** bank, so a partial
+character set sounds sparse but consistently *him* rather than borrowing the
+narrator's "and counting" mid-sentence.
+
+**It does not govern `cues/`.** A theme shipping two cues still answers every
+tap by falling back to core sounds; refusing an individual core cue is what
+`hide` is for. The floor (`chime`) is unconditional, and a strict that reached
+cues would have to break it or carve an exception into it.
 
 > ### A theme has no dates, on purpose
 >
@@ -491,7 +624,11 @@ No account, no submission, no review. Which is the point.
 - **Version pinning per entry** — track latest, or pin and prompt?
 - **Unbinding shouldn't evict immediately** — grace period, or only under
   space pressure?
-- **`OCC_ID_LEN` is 16 and doubles as the directory name**; `CD_PATH_MAX` is
-  64. Namespaced ids need both raised and the layout moved to
-  `sets/<publisher>/<theme>/`. Stored-data adjacent, so it wants doing while
-  export/import can carry people across.
+- **`OCC_ID_LEN` is 16 and doubles as the theme id**; `CD_PATH_MAX` is **96**,
+  not 64 — raised when the deep-path budget was worked out
+  (`firmware/main/countdown.h`). The reasoning below was written against 64 and
+  the headroom is therefore better than it says. Namespaced ids still need the
+  id raised and the layout moved to carry a publisher; the deployed shape is
+  `pak/<n>/set/<m>/`, not `sets/<publisher>/<theme>/`, and `MEDIA_WORST_DIR` in
+  `media.h` is what any such change has to be re-budgeted against. Stored-data
+  adjacent, so it wants doing while export/import can carry people across.

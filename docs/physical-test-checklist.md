@@ -80,7 +80,14 @@ regression.
 - [ ] **[CRITICAL][USB] `update-now` silent** (see top).
 - [ ] **[USB] `update-mode` unlocks LAN upload:** run it, then `/update` serves (not
   403); reboot re-locks.
-- [ ] **[USB] Rollback:** push an image that crashes early → bootloader auto-reverts.
+- [x] **[USB] Rollback:** push an image that crashes early → bootloader auto-reverts.
+  **PASSED 4 Sep 2026 on magic2.** 1.6.18.2 built with a deliberate `abort()`
+  between `store_init()` and `ota_mark_valid()` — the exact D4 window — cut to
+  the bench and taken over the air. It installed to `ota_1`, booted, panicked,
+  and the bootloader reverted to `ota_0` on 1.6.18.1. **All 15 enrolled bands
+  came back byte-identical to the pre-drill snapshot**, which is the half that
+  matters: the app rolling back was never in doubt, the data surviving it was.
+  Bench re-cut to 1.6.18.1 afterwards so the crash image is not re-offered.
 
 ## G. CLI (all `[USB]` — REPL only exists with a host attached)
 - [x] **[USB] CLI starts ~0.5 s after USB connect:** log "USB host detected —

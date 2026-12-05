@@ -92,8 +92,57 @@ actually matters — a 192.168.4.x address can't get routed out over cellular
 when Android decides the setup network "has no internet".
 
 > **SPIFFS gotcha:** object names cap at **32 chars including the `/Program/` path** (9 chars), so keep prompt filenames ≤ 23 chars or `spiffsgen` fails the build.
-| `/spiffs/Program/wifi-trouble.wav` | "I'm having trouble connecting to Wi-Fi. To change my setup, hold the button while powering me on." | 🔵 **wire-ready** | at boot, provisioned but join failed → stay offline + keep retrying (plays now if the file exists) |
+| `sys/prompt/wifi-trouble.mp3` | "I'm having trouble connecting to Wi-Fi. To change my setup, hold the button while powering me on." | ✅ recorded 2026-09-12 | at boot, provisioned but join failed → stay offline + keep retrying. **Was silent until now:** `audio_play()` does not check a file exists, so a provisioned device that lost its router went offline and said nothing. Source: `packs/system/prompts/` |
 | `/spiffs/Program/wifi-saved.wav` | "Got it — restarting to connect." | 🔵 planned | after saving creds on the portal page (optional; the page already says this on screen) |
+
+---
+
+## 4b. The telemetry disclosure — *one line, and the default depends on it*
+
+`sys/prompt/reports-home.mp3` · ✅ **recorded 2026-09-12** (the recommended wording below) · **wired**
+
+Spoken **once**, straight after "all systems operational", the first time the
+device is genuinely online. Never again — `tlm_mark_disclosed()` records it, and
+only a factory reset re-arms it, because a reader changing hands meets a
+household that has not been told anything.
+
+This is not polish. §6.4 of `data-model-v2.md` settles telemetry as **on by
+default**, and that is only defensible *because* it is disclosed. Until this clip
+exists, the plumbing runs and nobody has been told — so `PROMPT_TELEMETRY` is the
+one missing prompt whose absence changes what the product *is* rather than how it
+sounds. The firmware refuses to mark it spoken if the file is missing, so the
+debt stays owed rather than quietly clearing itself.
+
+**The line does not try to explain telemetry.** Audio is bad at detail and worse
+at nuance; a page can list every field, and the device already renders the exact
+payload. So the clip names the fact and sends them to the page. Recommended:
+
+> **"One more thing before I get to work. Every so often I send a little note
+> back to the workshop — how often I'm tapped, and which stories I've told. Never
+> a name. Have a look at my settings page: it shows exactly what goes, and
+> there's a switch if you'd rather I kept it to myself."**
+
+About 15 seconds. Three alternates, if that reads long or off-voice:
+
+| | |
+|---|---|
+| **Shorter** | "One more thing — now and then I send word back to the workshop, so we know the magic's still working. Counts only, never names. My settings page shows what goes, and has a switch." |
+| **Plainer** (out of character, if the character makes it feel like a dodge) | "This reader sends anonymous usage counts back to its maker — no names, no card numbers, no times. Its settings page shows exactly what's sent, and can turn it off." |
+| **Warmest** | "Oh — and I do write home occasionally. Nothing about *you*: just how busy I've been and which stories got told. It's all on my settings page, switch and all, if you'd like to see." |
+
+Three things all four keep, and they are the reason the wording matters:
+
+1. **"Never a name."** It is the single most reassuring true fact available, and
+   it is structurally true — §1 forbids the Household plane from leaving.
+2. **A pointer to the page, not an explanation.** "Have a look" is a real
+   invitation; a spoken field list is noise nobody retains.
+3. **The switch is mentioned in the same breath as the fact.** Disclosure that
+   does not say how to stop it is an announcement, not a choice.
+
+What none of them do is apologise or ask permission — it is on, they are being
+told, and the switch is right there. A clip that sounds sheepish invites the
+question "should I be worried?", which is the opposite of what an honest default
+is for.
 
 ---
 

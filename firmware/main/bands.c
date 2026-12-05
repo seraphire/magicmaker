@@ -1,4 +1,5 @@
 #include "bands.h"
+#include "store.h"       // uid_hex - one encoder for the whole firmware
 #include <string.h>
 #include <stdio.h>
 #include "nvs.h"
@@ -6,17 +7,16 @@
 #define NS "bandname"        // NVS namespace: UID-hex -> friendly name
 
 // Most-recent scan, RAM only (by design - a reboot forgets it; rescan the band).
-static char s_last[9] = { 0 };
+//
+// This file used to carry its own four-byte uid_hex(). Three copies of "how to
+// spell a UID" agreed for exactly as long as every UID was four bytes: the
+// moment a 7-byte card reads correctly, a band's NAME would key on the first
+// eight characters while its enrollment keyed on all fourteen, and renaming a
+// card would appear to work and then not stick.
+static char s_last[UID_HEX_MAX] = { 0 };
 static volatile bool s_have_last = false;
 
-static void uid_hex(const uint8_t *uid, char out[9])
-{
-    static const char *hx = "0123456789ABCDEF";
-    for (int i = 0; i < 4; i++) { out[i*2] = hx[uid[i] >> 4]; out[i*2+1] = hx[uid[i] & 0xF]; }
-    out[8] = '\0';
-}
-
-void bands_sanitize_name(char *s)
+void bands_sanitize_text(char *s)
 {
     if (!s) return;
     // Drop ASCII control chars (< 0x20, 0x7F) and the HTML-dangerous < > ".
@@ -37,8 +37,15 @@ void bands_sanitize_name(char *s)
     if (start != s) memmove(s, start, strlen(start) + 1);
     size_t n = strlen(s);
     while (n > 0 && s[n - 1] == ' ') s[--n] = '\0';
+}
+
+void bands_sanitize_name(char *s)
+{
+    if (!s) return;
+    bands_sanitize_text(s);
 
     // Truncate to BAND_NAME_MAX bytes, but not in the middle of a UTF-8 char.
+    size_t n = strlen(s);
     if (n > BAND_NAME_MAX) {
         n = BAND_NAME_MAX;
         while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   // back off continuation bytes
@@ -51,7 +58,7 @@ static volatile uint8_t s_scan_seq = 0;
 void bands_note_scan(const uint8_t *uid, uint8_t len)
 {
     if (len < 4) return;                 // the button has no UID
-    uid_hex(uid, s_last);
+    uid_hex(uid, len, s_last, sizeof(s_last));
     s_have_last = true;
     s_scan_seq++;                        // wraps, and that's fine - see bands.h
 }

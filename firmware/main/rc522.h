@@ -42,3 +42,34 @@ bool rc522_get_wupa(void);
 // Self-test version byte: 0x91/0x92 = genuine, 0x88/0xB2 = common clones,
 // 0x00 or 0xFF = the reader isn't answering (wiring/power problem).
 uint8_t rc522_version(void);
+
+// ---------------------------------------------------------------------------
+// The pure half (rc522_uid.c), split out so it can be exercised without a chip.
+//
+// These take answer BYTES and return decisions - no SPI, no timing, no
+// registers. rc522_probe() is built out of them, so `selftest` on a device with
+// no reader still covers the logic that was hand-written from the ISO 14443-3
+// tables, which is where a bug is most likely to be hiding.
+// ---------------------------------------------------------------------------
+
+// 0x88, the cascade tag: "this is a placeholder, ask again at the next level".
+#define RC522_CASCADE_TAG  0x88
+// Bit 2 of the SAK: "I have more UID than I have given you".
+#define RC522_SAK_CASCADE  0x04
+
+// Four UID bytes followed by their XOR. A transmission check, not a security
+// one: it catches the byte a card mangles by leaving the field mid-read.
+bool rc522_bcc_ok(const uint8_t answer[5]);
+
+// Does this level-1 answer say a second cascade level is needed? (7- and
+// 10-byte cards say yes; 4-byte cards say no.)
+bool rc522_uid_needs_l2(const uint8_t l1[4]);
+
+// Build the UID from one or two cascade levels. `l2`/`sak2` are ignored when
+// level 1 was a complete 4-byte UID, and may be NULL in that case.
+//
+//   RC522_OK    uid + uid_len are filled (4 or 7 bytes)
+//   RC522_WOKE  a 10-byte card, or a malformed answer - refused, never truncated
+rc522_stage_t rc522_uid_assemble(const uint8_t l1[4],
+                                 const uint8_t l2[4], uint8_t sak2,
+                                 uint8_t *uid, uint8_t *uid_len);

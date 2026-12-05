@@ -50,6 +50,16 @@ li{margin:7px 0}
 </style>
 </head>
 <body>
+<div style="background:#9A3524;color:#fff;padding:20px 24px;font:16px/1.5 system-ui,sans-serif">
+  <strong style="display:block;font-size:20px;margin-bottom:8px">OUT OF DATE &mdash; DO NOT SOLDER FROM THIS PAGE</strong>
+  Dated 20 July 2026. The pin map was replaced two days later and this sheet never matched built hardware:
+  every RC522 pin here is wrong, as are the pot, button and NeoPixel pins, and it still carries the
+  blue-on-blue MISO/RST collision.
+  <br><br>
+  Use <strong>soldering-wiring-map-v2.html</strong> instead. Source of truth is
+  <strong>firmware/main/config.h</strong>.
+</div>
+
 <main>
   <h1>MagicBand Reader — Soldering Wiring Map</h1>
   <div class="subtitle">ESP32-S3 N16R8 · RC522 · MAX98357A · NeoPixels · volume pot · program button</div>

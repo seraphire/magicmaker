@@ -42,6 +42,7 @@ surfaces when someone acts on it, so here is the real picture.
 | The 8 root reward sounds | Adafruit guide — park audio | **No.** Third party |
 | `walt-welcome` | A recorded historical speech | **No** |
 | The scripts in `assets/audio-walt` | Written here | **Yes** — and they are the artifact worth publishing |
+| `sys/cue/chime.mp3` and the firmware's built-in chime (from 2 Dec 2026) | **Stable Audio Open 1.0** (stabilityai/stable-audio-open-1.0), generated locally by Ben | **Yes**, under the Stability AI Community License: free for non-commercial use and for commercial use under US$1M annual revenue. Credit: *Chime generated with Stable Audio Open 1.0 by Stability AI.* Replaced the Adafruit chime, which is not redistributable |
 
 Two consequences worth holding on to:
 

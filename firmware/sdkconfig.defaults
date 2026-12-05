@@ -9,8 +9,14 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# A little extra main-task stack headroom (WAV parsing + logging).
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+# Main-task stack headroom. 4096 -> 6144 for WAV parsing and logging; 6144 ->
+# 8192 on 20 Sep 2026, when the sparkle sweep showed how little was really
+# there. This one task composes a countdown phrase, parses a set's script.json
+# with cJSON, and walks every occasion's own set looking for a special - all on
+# the same stack, and the measured headroom after a sweep was 176 BYTES. The
+# device does not crash politely when that runs out: it reboots, mid-moment,
+# and the panic backtrace comes back corrupted.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # Console over native USB (USB-Serial-JTAG on GPIO19/20). Makes the one USB
 # cable carry flashing, logs, AND serial-CLI *input* - the default UART0 console
@@ -35,3 +41,39 @@ CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 # was the heavy dev-only mode used during bring-up - too much runtime overhead
 # for the real device. LIGHT is the shipping setting.
 CONFIG_HEAP_POISONING_LIGHT=y
+
+# 16, up from the IDF default of 10. The web server reserves max_open_sockets + 3
+# (7 + 3 = 10), which alone was the whole budget - an outbound fetch while a
+# browser held its connections had no socket left. See docs/remote-support.md 13.
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# TLS record buffers allocated as records need them, rather than 16 KB in and
+# 4 KB out held for a connection's whole life. (Written when PSRAM was reserved
+# for voice; TLS now prefers PSRAM - see the PSRAM block below.) And the boot
+# pack sync ran with ~10 KB of internal heap to spare, so a
+# fixed 20 KB per HTTPS connection is the largest thing a sync can overlap with
+# (15 Sep 2026). NOTE: sdkconfig (gitignored) may already say "is not set";
+# defaults only fill keys that are missing, so set it there too.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+
+# --- PSRAM (19 Sep 2026, Ben: "Giving the device extra space when it's free and
+# available is good") ---
+# The N16R8's 8 MB octal PSRAM (GPIO 33-37, inside the module; this project uses
+# none of them). Policy: features get a small PSRAM budget (~512 KB in total)
+# and the rest stays free for a future voice assistant. So only EXPLICIT
+# heap_caps_malloc(..., MALLOC_CAP_SPIRAM) calls land there - plain malloc()
+# stays internal, and DMA buffers (I2S, SPI, RMT) must stay internal anyway.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# A module without PSRAM, or a die that fails its boot test, must still boot:
+# the device runs internal-only and `status` says "psram : none found".
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# mbedTLS (the TLS handshake, record buffers and bignums) is the largest
+# transient user of internal RAM - 30-48 KB per HTTPS fetch, ~34 KB per held
+# wss session - and its lazy blocks were what fragmented the heap. CUSTOM, not
+# EXTERNAL: IDF's EXTERNAL has no fallback, so a device without PSRAM could
+# never complete a handshake (OTA included). main.c's tls_calloc() prefers
+# PSRAM and falls back to internal RAM.
+CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y

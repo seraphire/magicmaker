@@ -71,6 +71,17 @@ int audio_pick_variant(const char *logical, uint8_t avoid, char *out, size_t out
 // True from the moment audio_play() is called until the file finishes.
 bool audio_is_playing(void);
 
+// Running counts: clips that started playing, and clips that could NOT start
+// because their decoder or buffers did not fit in memory (a pack sync holding
+// the heap, say). Compare before and after an audio_play() to learn which
+// happened. A missing or unreadable clip changes neither count.
+uint32_t audio_starts(void);
+uint32_t audio_start_failures(void);
+
+// The volume knob: its last raw ADC reading (0..4095, -1 if never read or no
+// knob) and the volume it maps to (0..256). For calibrating the dead zones.
+void audio_volume_get(int *raw, int *volume);
+
 // Loudness of what's coming out right now, 0-255, for driving LEDs from the
 // sound. This is a peak-hold that decays a little on every read, so it tracks
 // the rhythm of a voice rather than the waveform - poll it once per animation

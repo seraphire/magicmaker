@@ -236,6 +236,134 @@ Because the index is arbitrary (rule 4), you can simply generate
 more of your own that scan after a unit word ("since we came home", "since the
 magic").
 
+### The personalization closers (17 files — one id still missing)
+
+Six ids that let a countdown say **whose** it is. Most are already recorded;
+the firmware cannot play them yet. See [personalization.md](personalization.md)
+for why the line is built this way.
+
+Two shapes, chosen by whether the person tapping is the one it belongs to:
+
+```
+2nd person   [preamble] [names/joe] [lead] <number> <unit> [until] [your] [tail-poss]
+                         "Joe!"      "only"  "three" "days" "until" "your" "birthday!"
+
+3rd person   [preamble]             [lead] <number> <unit> [until] [names/joe-poss] [tail-poss]
+                                     "only"  "three" "days" "until"    "Joe's"      "birthday!"
+```
+
+| id | spoken text | follows | lives in | on disk |
+|---|---|---|---|---|
+| `until` | "until" | a unit word | `cd/num/` | **2 takes** |
+| `your` | "your" | `until` | `cd/num/` | **2 takes** |
+| `tail` | "to go" — today's closer, the bottom rung | a unit word | `cd/num/` | **2 takes** |
+| `tail-poss` | "birthday!" — the bare subject, no article | `your`, or a possessive name | the set | **1 take** |
+| `tail-you` | "until your birthday!" — one breath | a unit word | the set | **2 takes** |
+| `tail-anyone` | "until the big day!" | a unit word | the set | **missing** |
+
+`until`, `your` and `tail` sit in `cd/num/` beside `and`, which is where the
+shared bank lives today rather than where it is going: the new media layout
+flattens shared clips straight into `cd/`. Nothing here needs re-recording when
+that happens — it is a move, and `names/` is already a peer of `num/` rather
+than inside it.
+
+**`tail-poss` is the noun alone.** Not "the birthday", not "your birthday" —
+just the word, because a possessive is arriving in front of it and a second
+article would make "until Joe's the birthday". It is the one clip in this bank
+that will feel wrong to say in isolation, and it has to.
+
+**`until` and `your` are grammar, not personality**, so they sit in the shared
+bank beside `and` and are recorded once for the whole device rather than once
+per character. Deliver `until` exactly like `and` in "two weeks **and** three
+days": level, no falling intonation, nothing to suggest the sentence is ending,
+because three more clips follow it.
+
+**`tail-you` earns its place by being redundant.** Everything it says can be
+built from `until` + `your` + `tail-poss`, and a line recorded whole still joins
+better than the same words spliced from three — the seams are the entire risk.
+Record it if you can; the constructed form means nobody has to.
+
+#### Names — two clips per person, forever
+
+| id | spoken text | used as |
+|---|---|---|
+| `names/joe` | "Joe!" | the greeting, at the head of the phrase |
+| `names/joe-poss` | "Joe's" | in front of the subject, third person |
+
+Deliver the greeting **as a greeting** — it opens the sentence and is the only
+clip in the bank allowed to sound like an exclamation. Deliver the possessive
+**flat and mid-phrase**; it has a noun coming right after it.
+
+A numeric suffix is another take of the same id (`joe-1`, `joe-2`); any other
+suffix is a different id, which is why the possessive is `joe-poss` and can live
+in the same directory without colliding.
+
+#### What falls back to what
+
+The ladder, in the order the builder tries it. Nothing here is required — a set
+that ships none of it behaves exactly as it does today:
+
+```
+tapper owns it, names/joe + tail-you                  →  "Joe! ... until your birthday!"
+tapper owns it, names/joe + until + your + tail-poss  →  same line, spliced
+somebody else owns it, joe-poss + until + tail-poss   →  "... until Joe's birthday!"
+nothing names the owner, tail-anyone                  →  "... until the big day!"
+nothing at all, tail                                  →  "... to go!"   (today's line)
+```
+
+**Every slot is checked before the first clip plays.** A half-recorded shape is
+not a shape the device has; committing to one and discovering the gap mid-phrase
+is how the first build said *"three months until birthday"*.
+
+The one sideways step allowed is on an occasion belonging to **nobody**, where
+`tail-you` and `tail-anyone` substitute for each other in either direction —
+"until your Christmas" for "until Christmas" and back. It changes grammatical
+person, which is normally forbidden, but nobody is misnamed either way and the
+alternative is silence.
+
+#### What is left to record
+
+The shared grammar and the birthday character are done. **One id is missing,
+and it is the one that covers everybody else:**
+
+```
+audio-raw/default/cd/sets/birthday/tail-anyone.mp3    "until the big day!"
+```
+
+Without it, somebody who is not the birthday person and whose own possessive
+is not recorded hears the generic line — or, if no occasion is sayable to them
+at all, nothing occasion-shaped. It is one clip per character and it closes
+that gap for every person at once, which is why it is worth recording before
+any further names.
+
+Names are in `cd/names/`, two clips each and mostly two takes:
+
+| name | greeting | possessive |
+|---|---|---|
+| `ben`, `sam`, `joe`, `robin` | 2 takes | 2 takes |
+| `mom`, `dad`, `liz`, `mark` | 1 take | 1 take |
+
+**The catalogue leads the roster, and that is the right way round.** `liz` and
+`mark` are recorded and belong to nobody on this reader; `gran` is a person
+here with no recording at all. A name has to exist before somebody can be set
+to answer to it, so the two lists are never expected to match — and a name
+sitting unclaimed is stock, not a loose end.
+
+Adding a person is those same two files and nothing else:
+
+```
+audio-raw/default/cd/names/<id>.mp3         "Gran!"
+audio-raw/default/cd/names/<id>-poss.mp3    "Gran's"
+```
+
+A second character wanting to name people needs its own three closers in
+`cd/sets/<set>/` — `tail-poss`, `tail-anyone`, and optionally `tail-you`. The
+shared `until` and `your` are never recorded again.
+
+Same rules as the rest of `cd/`: **22050 Hz**, and **no leading or trailing
+silence** — these are spliced into the middle of a sentence and a held breath
+at either end reads as a stumble.
+
 ### today-* / tomorrow-* (8 files) — complete announcements, no closer follows
 
 Big energy. These are whole sentences and nothing is glued after them.

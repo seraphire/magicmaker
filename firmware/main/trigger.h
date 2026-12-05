@@ -36,6 +36,11 @@ void trigger_flush(void);
 //   1. how often a card *resting* in the field is actually read, and
 //   2. how long the reader goes quiet when a card is genuinely lifted.
 // The gap between those two is the only safe threshold for "the card left".
+// "RC522" or "button (no reader)". Decided at init and fixed for the boot -
+// worth being able to ASK rather than having to catch one line in a boot log,
+// especially on a board where the answer is the whole point.
+const char *trigger_source(void);
+
 void trigger_watch_start(int seconds, const char *note);
 bool trigger_watch_active(void);
 void trigger_watch_report(void);      // safe from any task; touches no SPI

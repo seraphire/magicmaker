@@ -1,12 +1,80 @@
 #include "trigger.h"
 #include "config.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
 #include "esp_timer.h"
 #include "esp_log.h"
 
 static const char *TAG = "trigger";
+
+// ---------------------------------------------------------------------------
+// Debounced button, compiled into EVERY build rather than only the button one.
+//
+// It is the stopgap trigger on a board with no reader, and - more usefully now
+// - the fallback when a reader is fitted but doesn't answer. A MagicMaker whose
+// RC522 has come loose should still do something when you press its button,
+// instead of being a device that lights up and never reacts.
+//
+// That also gives the bench board a way to fire a tap without soldering a
+// reader to it, WITHOUT a separate build: a bench-only compile flag would be
+// undone by the first OTA, silently, since OTA delivers the standard image.
+// Detecting the hardware costs less and cannot drift.
+// ---------------------------------------------------------------------------
+#include "driver/gpio.h"
+
+#define DEBOUNCE_US   (25 * 1000)   // a reading must hold this long to be trusted
+#define PRESSED_LEVEL (BUTTON_ACTIVE_LOW ? 0 : 1)
+
+static int     s_raw_level;        // most recent raw reading
+static int     s_stable_level;     // debounced reading
+static int64_t s_last_edge_us;     // when the raw reading last changed
+
+static void btn_init(void)
+{
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << BUTTON_GPIO,
+        .mode         = GPIO_MODE_INPUT,
+        .pull_up_en   = BUTTON_ACTIVE_LOW ? GPIO_PULLUP_ENABLE   : GPIO_PULLUP_DISABLE,
+        .pull_down_en = BUTTON_ACTIVE_LOW ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE,
+        .intr_type    = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&io));
+
+    s_raw_level    = gpio_get_level(BUTTON_GPIO);
+    s_stable_level = s_raw_level;
+    s_last_edge_us = esp_timer_get_time();
+}
+
+static bool btn_poll(uint8_t *uid, uint8_t *uid_len)
+{
+    (void)uid;
+    if (uid_len) *uid_len = 0;          // the button has no UID
+
+    int     level = gpio_get_level(BUTTON_GPIO);
+    int64_t now   = esp_timer_get_time();
+
+    if (level != s_raw_level) {           // track raw edges to time the debounce
+        s_raw_level    = level;
+        s_last_edge_us = now;
+    }
+
+    if ((now - s_last_edge_us) > DEBOUNCE_US && level != s_stable_level) {
+        s_stable_level = level;
+        if (s_stable_level == PRESSED_LEVEL) return true;   // fresh press
+    }
+    return false;
+}
+
+static void btn_flush(void)
+{
+    // Adopt the current level as the debounced state, so a button still held
+    // when the show ends doesn't read as a fresh press.
+    s_raw_level    = gpio_get_level(BUTTON_GPIO);
+    s_stable_level = s_raw_level;
+    s_last_edge_us = esp_timer_get_time();
+}
 
 #if TRIGGER_USE_RC522
 // ===========================================================================
@@ -38,9 +106,15 @@ static const char *TAG = "trigger";
 // all along.
 #define ABSENT_POLLS 4
 
+// False when the reader didn't answer at boot: the button stands in, so the
+// device still reacts to something. Decided once at init rather than per poll -
+// a reader that answers intermittently is a broken reader, not a button.
+static bool s_reader_ok = false;
+
+
 static bool    s_present = false;
 static int     s_quiet_run = 0;
-static uint8_t s_present_uid[4] = {0};
+static uint8_t s_present_uid[UID_LEN_MAX] = {0};
 static uint8_t s_present_len = 0;
 
 // --- watch mode (issue #51) ------------------------------------------------
@@ -58,7 +132,10 @@ typedef struct {
 
 static bool        s_watching = false;
 static int64_t     s_watch_t0_us = 0, s_watch_end_us = 0;
-static watch_run_t s_runs[WATCH_RUNS_MAX];
+// Heap, only for a watch: allocated when one starts, freed once it is reported.
+// A static array held 1.1 KB on every boot for a CLI diagnostic (RAM audit,
+// 15 Sep 2026). Nothing on the tap path touches it outside a watch.
+static watch_run_t *s_runs = NULL;
 static int         s_nruns = 0;
 static bool        s_runs_full = false;
 static uint32_t    s_stage_n[4] = {0};
@@ -100,7 +177,7 @@ static void watch_sample(rc522_stage_t st, int64_t now_us)
         s_max_dur[st & 3] = at_ms - s_cur_from;
     }
 
-    if (s_runs_full) return;                // timeline is display only; totals go on
+    if (s_runs_full || !s_runs) return;     // timeline is display only; totals go on
     if (s_nruns > 0 && s_runs[s_nruns - 1].stage == (uint8_t)st) {
         s_runs[s_nruns - 1].samples++;
         s_runs[s_nruns - 1].dur_ms = at_ms - s_runs[s_nruns - 1].at_ms;
@@ -114,8 +191,25 @@ static void watch_sample(rc522_stage_t st, int64_t now_us)
     s_nruns++;
 }
 
+const char *trigger_source(void) { return s_reader_ok ? "RC522" : "button (no reader)"; }
+
 void trigger_watch_start(int seconds, const char *note)
 {
+    // Without a reader there is nothing to sample, and rc522_probe() would
+    // drive a SPI device that never got added. Refuse rather than crash.
+    if (!s_reader_ok) {
+        printf("no reader on this board - nothing to watch\n");
+        return;
+    }
+    if (s_watching) {
+        printf("a watch is already running\n");
+        return;
+    }
+    if (!s_runs) s_runs = malloc(sizeof(watch_run_t) * WATCH_RUNS_MAX);
+    if (!s_runs) {
+        printf("no memory for a watch (%u bytes)\n", (unsigned)(sizeof(watch_run_t) * WATCH_RUNS_MAX));
+        return;
+    }
     if (seconds < 1)  seconds = 1;
     if (seconds > 120) seconds = 120;
     s_nruns = 0; s_runs_full = false; s_samples = 0;
@@ -160,20 +254,43 @@ void trigger_watch_report(void)
            (long)s_max_dur[RC522_QUIET], (long)s_max_dur[RC522_OK]);
 
     printf("timeline:\n");
-    for (int i = 0; i < s_nruns; i++)
+    for (int i = 0; s_runs && i < s_nruns; i++)
         printf("  %6ld ms  %s x%-4u  %ld ms\n", (long)s_runs[i].at_ms,
                stage_name(s_runs[i].stage), s_runs[i].samples, (long)s_runs[i].dur_ms);
+    if (!s_runs)
+        printf("  (timeline already printed and released)\n");
     if (s_runs_full)
         printf("  ... timeline truncated at %d runs; the totals above are complete\n",
                WATCH_RUNS_MAX);
+
+    // Reported: the timeline is done with. The totals above stay for a re-print.
+    if (!s_watching) {
+        free(s_runs);
+        s_runs = NULL;
+    }
 }
 
 void trigger_init(void)
 {
     if (rc522_init() != ESP_OK) {
         ESP_LOGE(TAG, "RC522 init failed - check SPI wiring / power");
+        btn_init();
+        ESP_LOGW(TAG, "no reader: the button on GPIO %d is the tap for this boot",
+                 BUTTON_GPIO);
         return;
     }
+    // rc522_init() returns OK even when the chip is silent, so check the
+    // version byte too: 0x00/0xFF is "nothing there", which is exactly the
+    // bare-board case this fallback exists for.
+    uint8_t v = rc522_version();
+    if (v == 0x00 || v == 0xFF) {
+        btn_init();
+        ESP_LOGW(TAG, "RC522 not answering (version 0x%02X) - the button on "
+                      "GPIO %d is the tap for this boot", v, BUTTON_GPIO);
+        return;
+    }
+
+    s_reader_ok = true;
     ESP_LOGI(TAG, "RC522 RFID trigger ready - tap a card or 'band");
     s_present = false; s_quiet_run = 0; s_present_len = 0;
 }
@@ -181,6 +298,8 @@ void trigger_init(void)
 bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
 {
     if (uid_len) *uid_len = 0;
+
+    if (!s_reader_ok) return btn_poll(uid, uid_len);   // no reader fitted/answering
 
     uint8_t raw[10], raw_len = 0;
 
@@ -206,7 +325,13 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
     }
 
     s_quiet_run = 0;
-    uint8_t n = raw_len < 4 ? raw_len : 4;   // UID for the caller (up to 4 bytes)
+
+    // The whole UID the reader gave us, not the first four bytes of it. This
+    // clamp was invisible while rc522_probe() only ever returned four - now
+    // that it runs the second cascade level, cutting here would have thrown
+    // away the part of a 7-byte UID that actually distinguishes one NTAG from
+    // another, one line after the driver went to the trouble of reading it.
+    uint8_t n = raw_len < UID_LEN_MAX ? raw_len : UID_LEN_MAX;
 
     // Already present, same card: not a new tap. This is the resting case, and
     // it is the one that has to stay silent.
@@ -230,6 +355,8 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
 
 void trigger_flush(void)
 {
+    if (!s_reader_ok) { btn_flush(); return; }
+
     // Deliberately does nothing to presence. A card still on the reader when a
     // show ends is still present, so it can't re-fire - which is #52, and it is
     // fixed by the state machine rather than by the cooldown this used to
@@ -385,71 +512,24 @@ void trigger_flush(void)
 
 #else
 // ===========================================================================
-// Button implementation - debounced GPIO. This is the stopgap default.
+// Button only - no reader compiled in at all. The helpers above are the
+// implementation; this is just the public face of them.
 // ===========================================================================
-#include "driver/gpio.h"
-
-// A reading must hold steady this long before we trust it. 25 ms kills bounce.
-#define DEBOUNCE_US   (25 * 1000)
-#define PRESSED_LEVEL (BUTTON_ACTIVE_LOW ? 0 : 1)
-
-static int     s_raw_level;        // most recent raw reading
-static int     s_stable_level;     // debounced reading
-static int64_t s_last_edge_us;     // when the raw reading last changed
-
 void trigger_init(void)
 {
-    gpio_config_t io = {
-        .pin_bit_mask = 1ULL << BUTTON_GPIO,
-        .mode         = GPIO_MODE_INPUT,
-        .pull_up_en   = BUTTON_ACTIVE_LOW ? GPIO_PULLUP_ENABLE   : GPIO_PULLUP_DISABLE,
-        .pull_down_en = BUTTON_ACTIVE_LOW ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE,
-        .intr_type    = GPIO_INTR_DISABLE,
-    };
-    ESP_ERROR_CHECK(gpio_config(&io));
-
-    s_raw_level    = gpio_get_level(BUTTON_GPIO);
-    s_stable_level = s_raw_level;
-    s_last_edge_us = esp_timer_get_time();
-
+    btn_init();
     ESP_LOGI(TAG, "Button trigger ready on GPIO %d (active %s)",
              BUTTON_GPIO, BUTTON_ACTIVE_LOW ? "LOW" : "HIGH");
 }
 
-bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
-{
-    (void)uid;
-    if (uid_len) *uid_len = 0;          // the button has no UID
-
-    int     level = gpio_get_level(BUTTON_GPIO);
-    int64_t now   = esp_timer_get_time();
-
-    if (level != s_raw_level) {           // track raw edges to time the debounce
-        s_raw_level    = level;
-        s_last_edge_us = now;
-    }
-
-    if ((now - s_last_edge_us) > DEBOUNCE_US && level != s_stable_level) {
-        s_stable_level = level;
-        if (s_stable_level == PRESSED_LEVEL) {
-            return true;                  // fresh press
-        }
-    }
-    return false;
-}
-
-void trigger_flush(void)
-{
-    // Adopt the current level as the debounced state, so a button still held
-    // when the show ends doesn't read as a fresh press.
-    s_raw_level    = gpio_get_level(BUTTON_GPIO);
-    s_stable_level = s_raw_level;
-    s_last_edge_us = esp_timer_get_time();
-}
+bool trigger_poll(uint8_t *uid, uint8_t *uid_len) { return btn_poll(uid, uid_len); }
+void trigger_flush(void)                          { btn_flush(); }
 
 #endif // TRIGGER_USE_NFC
 
 #if !TRIGGER_USE_RC522
+const char *trigger_source(void) { return "button"; }
+
 // Watch mode measures the RC522's answers specifically. There is nothing
 // equivalent to measure on a button, and the PN532 reports presence itself.
 void trigger_watch_start(int seconds, const char *note)

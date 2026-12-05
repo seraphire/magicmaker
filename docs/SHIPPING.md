@@ -65,6 +65,9 @@ switch.
 
 ```powershell
 # 0. bump FW_VERSION in firmware\main\config.h  (release.ps1 will do it for you)
+#    ...and bump FW_FEATURE_LEVEL beside it ONLY if this release adds something a
+#    household would notice on the page. Devices then say "what's new" once
+#    (update-new.mp3). A bug-fix release leaves it alone and stays quiet.
 
 # 1. source to the public repo's main
 #    (mirror from workshop first - see "Two repos" below)
@@ -138,6 +141,49 @@ Verify before step 2: flash the new firmware, then run `sync-media` against
 the **old** pack and tap every enrolled band. Silence there is the whole bug,
 found on the bench instead of in a living room.
 
+## The web page is part of the firmware, not content
+
+**The page is built into the firmware image** (`EMBED_FILES` in
+`firmware/main/CMakeLists.txt`: `index.html`, `favicon.ico`, `logo.png` from
+`firmware/spiffs/www/`), and the built-in copy is the one that answers. Changed
+1 Dec 2026; before that the page lived only on storage and arrived through the
+OTA manifest's assets block.
+
+Why it moved: **the page and the firmware's API have to agree.** A page that
+posts to `/api/time` against firmware without that endpoint simply fails, and
+the page's `{{TOKEN}}`s are positional against `keys[]`/`vals[]` in `portal.c`.
+Pinning the stored page to the release tag made that hold only when both
+deliveries landed. A `.bin` installed by hand from the setup page carries no
+page, so a 1.5.0 device taking a v2 app kept serving the 1.5.0 page. An
+embedded page cannot be missing, and cannot be from another version.
+
+Rules that follow.
+
+**Changing the page means building firmware.** It is not content.
+
+**The page may only use endpoints that exist in its own build.** Now true by
+construction.
+
+**The audio pack must NEVER carry `www/`.** A stored page is ignored on a
+shipped device anyway, but a pack listing it would still put a second,
+unversioned copy on storage for `www-local` to pick up on the bench.
+
+**`-Assets www/index.html` on a release is no longer needed for the page to
+reach a device.** It is harmless while it stays: the device downloads the file
+to storage and serves the built-in copy regardless.
+
+### Testing a page change: `www-local`
+
+Rebuilding firmware for every page edit is slow, so the device carries a
+development override: while `www-local` is on, the page, favicon and logo are
+served **from `/spiffs/www/` when present** (built-in otherwise), and asset sync
+**skips `www/*`** so a hand-copied page is not downloaded back over. RAM only,
+off at every boot, and reported in `status` so it can never be a silent
+explanation for an unexpected page.
+
+Loop becomes: copy the page to storage → `www-local on` → reload. Build
+firmware when it is right.
+
 ## Audio: two corpora, and only one may be published
 
 The device carries two kinds of audio and they have different origins. Nothing
@@ -148,6 +194,7 @@ section, which is why it's written down.
 |---|---|---|
 | **Made** | ElevenLabs output on a paid plan — the Walt/Imagineer voice, the caretaker, Santa. Countdown bank, `Program/` prompts. | **Yes**, subject to plan terms |
 | **Sampled** | Disney attraction audio. The cue set *and* the six inherited from the Adafruit project. | **No** |
+| **Personal** | Recorded *for a named person* — Joe's and Sam's own cues, for the trip and for everyday use. | **No** |
 
 > **The axis is where the *content* came from, not who pressed record.** Some of
 > the cues were captured personally — played back and re-recorded through
@@ -163,6 +210,27 @@ section, which is why it's written down.
 Personal use is not the question and never has been. This applies at the word
 **public**: a release pack, the public mirror, anything with a URL somebody
 else could find.
+
+### Personal is a third category, and it has no licence question
+
+Sampled audio is blocked by *rights*. Personal audio is blocked by something
+simpler: it was made for somebody. Joe's and Sam's cues — the everyday ones
+on their cards and the trip-specific ones — are theirs. There is no permission
+that would make publishing them right, and no expiry after which it becomes
+fine.
+
+It needs its own label because the two are easy to conflate and the mitigations
+differ. A sampled clip can be replaced by a cleared recording of the same thing;
+a personal clip cannot be replaced at all, because the point of it *is* whose
+it is.
+
+**Practically:** a published pack is built from an explicit list, never by
+sweeping a folder. `make-pack.ps1` takes a `-Source` tree, so the personal clips
+must not live inside a tree anybody would point it at by accident — or the
+listing must be reviewed before every publish. The portal prototype now
+labels every cue with its origin for exactly this reason: "which of these can
+ship" should not be a question answered from memory, months later, under time
+pressure.
 
 ### The Adafruit six are not a safe harbour
 
@@ -190,9 +258,40 @@ in whatever pack is public. Today's `chime.wav` is inherited from that same
 Adafruit folder — so the floor is currently borrowed, which is the one place
 it can't be.
 
-Fix before any public pack: **generate a neutral chime we own.** Small change,
-and it unblocks the rest. A default pack of a clean chime, `operational` in the
-Walt voice, and the countdown bank is a complete, working, entirely-ours
+**Done, 2026-08-12.** `chime` is now
+[musical-attention-chime-123107](https://pixabay.com/sound-effects/musical-attention-chime-123107/)
+from Pixabay, under the [Pixabay Content License](https://pixabay.com/service/license-summary/)
+— free for commercial use, no attribution required. Provenance is kept beside
+the master in `assets/audio-src/chime.txt`, and the Adafruit chime it replaced
+is gone from the tree.
+
+It ships **in the firmware image**, not as a synced asset, which matters twice
+over: a floor a download can take away is not a floor, and the Pixabay licence
+restricts redistributing the sound *as a standalone file*. Baked into an image
+is ordinary use; publishing bare mp3s over HTTP is closer to the thing the
+licence has an opinion about. If `chime` ever moves into a public pack, re-read
+that clause first.
+
+`assets.c` refuses to honour a `remove` for anything under `sys/`, so a manifest
+cannot retire the floor — `chime` included, and by **place** rather than by name,
+so a system sound added later is covered without editing the check
+(`firmware/main/assets.c:106-120`).
+
+> **Correction, 21 Aug.** This paragraph used to say the refusal also covered
+> `Program/`. **It does not, and never did.** `is_protected()` matches `sys/`
+> and `my/`; `Program/` is not in it. That is the right behaviour — retiring the
+> v1 tree is step 4 of the documented migration, and a by-name guard would make
+> the only tidy-up step in the plan unexpressible — but the claim was written as
+> a safety property and read by two other documents as one. What makes a
+> `Program/` retirement safe is **timing**, not the path: v1's entire prompt
+> vocabulary and its only help pool live there
+> (`MagicMaker/firmware/main/config.h:156-186`, `needhelp.c:9`), and v1 has no
+> `is_protected()` at all, so it honours whatever it is sent. The floor check now
+> lives in `tools/make-pack.ps1`, which refuses a `Program/` retirement below the
+> v2 firmware floor. See `docs/upgrade-staging.md` §3.6.
+
+The rest of what a clean public default needs: a clean chime, `operational` in the
+Walt voice, and the countdown bank — a complete, working, entirely-ours
 MagicMaker — which is what a public default should be.
 
 ### Point at the source; don't carry it
@@ -277,6 +376,7 @@ one time it matters.
   access control.
 - `docs\private-patterns.txt` — the denylist itself. Publishing it publishes
   everything on it.
+- `docs\gift-upgrade-runbook.md` — names the household and the deployment steps.
 
 ---
 

@@ -1,273 +1,174 @@
-# Data model — what we store, where, and why
+# The data model
 
-Status: design. Nothing here is implemented yet except where marked *(today)*.
+## What we should use to design this
 
-The device has two places to put things, and they are good at opposite jobs.
-This document fixes the boundary between them, the rules that keep stored data
-extensible, and the shape the countdown grows into when it stops being about one
-trip.
+**A Mermaid ER diagram, in this file, in the repo.** Reasons, in order of how
+much they matter:
 
----
+- **It is text, so it diffs.** A review is a pull request, not two people
+  squinting at two exported PNGs. When the model changes, the change is legible.
+- **It renders as a picture** in GitHub, in VS Code's preview, and in a
+  published artifact. You get the graphical version without the model living
+  somewhere the code can't see.
+- **It speaks SQL's vocabulary.** Entities, attributes, keys, crow's feet,
+  `PK`/`FK`. Everything you already know about normalization transfers directly,
+  even though not one of these stores is a database.
+- **We can both edit it.** You type in it; I type in it; neither of us has to
+  drive the other's mouse.
 
-## 1. How NVS actually works
+The alternative worth naming is **dbdiagram.io** (DBML). It is more graphical —
+you drag boxes and it remembers the layout. The cost is that the model then
+lives outside the repo and the copy in the docs is an export that goes stale the
+first busy week. If you want drag-and-drop layout, take it; otherwise this is
+better.
 
-Worth knowing before deciding what goes in it, because the intuitions people
-carry about "flash wear" turn out not to be the constraint here.
+## The thing an ERD of this system has to carry
 
-**Geometry.** Our `nvs` partition is `0x10000` — **64 KB, 16 pages**. Each page
-is 4096 bytes, laid out as a 32-byte header, a 32-byte entry-state bitmap, and
-**126 entries of 32 bytes each**. One page is held back for compaction, so
-usable capacity is roughly **15 × 126 ≈ 1890 entries**.
+A normal ERD assumes one database. **MagicMaker has four stores with four
+different lifetimes**, and a model that flattens them will lie to us:
 
-**What an entry costs.** Approximate, and enough to budget with:
+| Store | What it is | Survives | Written by |
+|---|---|---|---|
+| **image** | compiled into the firmware binary | reflash | the build |
+| **flash** | LittleFS at `/spiffs` | reflash of the app only | `release.ps1 -Assets`, OTA |
+| **nvs** | key/value partition | everything but factory reset | the device |
+| **portal** | JSON on the laptop | git | the prototype only |
 
-| Value | Entries |
-|---|---|
-| `u8`, `i32`, `u32` … | 1 (the key rides along) |
-| string | 1 + `ceil((len+1) / 32)` |
-| blob | 1 index + 1 chunk header + `ceil(len / 32)` |
+So every entity below is tagged with where it lives. That tag is the interesting
+column — most of the questions at the bottom are really questions about it.
 
-So today a single enrolled band costs roughly:
+## The model as built
 
-- `tags` — 49-byte blob (`sound[48]` + `anim`) → ~4 entries
-- `bandname` — short string → ~3 entries
-- `cd` — 8-byte blob → ~3 entries
+```mermaid
+erDiagram
+    DEVICE ||--o{ OCCASION : "has 16 user slots"
+    DEVICE ||--o{ CARD : "enrolls"
+    DEVICE ||--o{ PACK : "installs"
 
-**≈ 10 entries per band**, which puts the ceiling near **180 bands** with config
-alongside. The partition comment's "~100 cards" is the right order.
+    PACK ||--o{ SET : contains
+    PACK ||--o{ CLIP : contains
+    SET  ||--o{ CLIP : "voices"
 
-**Wear.** NVS never updates in place. A write appends a new entry and marks the
-old one dead; when a page runs out of entries it is compacted into a free page
-and erased. Flash sectors are good for ~100,000 erase cycles, and NVS spreads
-those across all 16 pages.
+    CARD }o..o| PERSON : "is for"
+    OCCASION }o..o| PERSON : "is owned by"
+    OCCASION }o..o| SET : "speaks in"
+    CARD }o..o| CLIP : "plays (resolved at tap)"
+    PERSON }o..o| CLIP : "is said by"
 
-Run the numbers on the worst offender we have — a per-tap write of the countdown
-record, ~3 entries. A page holds 126, so ~40 writes fill one; a full rotation
-across 15 pages is ~600 writes and costs each page one erase. At 100,000 cycles
-that is on the order of **tens of millions of writes** before wear matters. At
-twenty taps a day, the flash outlives everyone reading this.
+    DEVICE {
+        string name "nvs · mDNS + AP name"
+        date trip_ymd "nvs · IS occasion slot 0"
+        string tz "nvs"
+        int volume "nvs"
+        int next_pack "flash · sys/next-pack"
+    }
 
-**So wear is not the reason to avoid writing on every tap.** Two better reasons
-are:
+    PACK {
+        int n PK "flash · the DIRECTORY is the number"
+        string id "flash · walt-imagineering"
+        string label "flash"
+        string kind "flash · voice | cue"
+        string voice "flash · display only"
+    }
 
-1. **Latency on the tap path.** A flash write is milliseconds; a compaction can
-   block for tens of them. That lands exactly when audio is streaming and the
-   LED loop is trying to hold ~50 fps — the same class of problem as the RMT
-   contention that caused the flicker. The tap path should not touch flash.
-2. **It is a bug surface.** The "Again today" failure was three separate layers,
-   two of which existed only because a *transient* fact was being persisted:
-   a conditional write that silently no-op'd, and a stale record whose size no
-   longer matched the struct. State that lives in RAM cannot rot.
+    SET {
+        int n PK "flash · pak/N/set/M"
+        string id "flash · trip, birthday"
+        string label "flash"
+        string icon "flash"
+        string blurb "flash"
+    }
 
----
+    CLIP {
+        string path PK "flash · pak/1/name/joe-2.mp3"
+        string layer "flash · name | set | cue | num | prompt"
+        string clip_id "flash · joe"
+        int variant "flash · the -2 suffix; another take"
+    }
 
-## 2. The rule: settings persist, state does not
+    PERSON {
+        string id PK "NOWHERE · a string, agreed on by three parties"
+        string label "portal only"
+        int born_month "portal only"
+        int born_day "portal only"
+    }
 
-> **If losing it on a power cycle would only cost someone a repeated sound,
-> it lives in RAM.**
+    CARD {
+        string uid PK "nvs · 4 bytes, 8 hex"
+        string sound_id FK "nvs · an ID, not a path"
+        int anim "nvs"
+        string person FK "nvs · separate key, see store.h"
+    }
 
-With one refinement, found while designing per-band variant order:
-
-> **Persisting is nearly free if the record is already being written on that
-> occasion. It costs a new flash write otherwise.**
-
-The first draft of this document leaned on tap-path latency to argue everything
-transient belongs in RAM. That was overstated. `countdown_due()` opens NVS on
-every tap but returns early *without writing* whenever it decides not to speak,
-so the write only lands when the countdown actually fires — rare at months out
-with the taper thinning it.
-
-So the question is not "is this state?" but "is something already writing here?"
-
-- The countdown record is written the moment it speaks. Remembering which
-  lead-in and closer it used rides along free — and `cd_rec_t.idx` already
-  exists for it, initialised to -1, carried across every write, and **never
-  read or assigned**. A stub nobody finished. Wiring it up costs no bytes, no
-  size change and no migration, and buys real quality: never the same closer
-  twice running.
-- A reward sound's variant position is different. That band record is written
-  only at *enrollment*, so persisting a per-tap position would add a flash write
-  to every tap — on the record holding the enrollment itself. RAM, and a reboot
-  restarting a sequence costs one repeated clip on a device that is permanently
-  powered.
-
-A reboot forgetting "this band already heard the countdown today" means it might
-speak twice in one day. Nobody will file that. A reboot forgetting *which sound
-a band is assigned to* is data loss.
-
-| | Kind | Where |
-|---|---|---|
-| Wi-Fi credentials, device name, trip date, LED layout, idle colour | setting | NVS |
-| Band → sound + animation | setting | NVS |
-| Band friendly name | setting | NVS |
-| Countdown mode (Daily / Always / Sometimes / Off) | setting | NVS |
-| Per-band chance | setting | NVS |
-| **Last day this band was greeted** | state | **RAM** |
-| **Which phrase variant it last used** | state | **RAM** |
-| **"Again today" force flag** | state | **RAM** |
-| **Last band scanned, scan counter** | state | **RAM** *(today)* |
-
-The RAM table is small enough to be free:
-
-```c
-typedef struct {
-    uint8_t uid[4];
-    int32_t day;      // last greeted; 0 = never, CD_FORCE = forced
-    int16_t idx;      // last variant used, so it doesn't repeat itself
-} band_state_t;
-
-static band_state_t s_state[32];   // ~384 bytes
+    OCCASION {
+        int slot PK "nvs · 0..15 user, 16..31 subscription"
+        string id "nvs · also the default set id"
+        string label "nvs"
+        int year_month_day "nvs"
+        int lead_days "nvs · 0 = unbounded"
+        int trail_days "nvs"
+        string theme FK "nvs · empty means use id"
+        string owner FK "nvs · grammatical person, not audience"
+        int flags "nvs · ENABLED ANNUAL MANAGED USER_OFF OWNERS_ONLY"
+    }
 ```
 
-Thirty-two entries with oldest-out replacement. Overflowing just means a band
-might repeat itself — the same cost as a reboot, which we have already accepted.
+Dotted crow's feet (`}o..o|`) are the relationships **with no referential
+integrity** — a string on one side, a hope on the other. There are five of them,
+and they are the whole reason this document exists.
 
-This also deletes the per-tap flash write entirely: a tap becomes **read-only**
-against NVS.
+## What the picture makes obvious
 
----
+### 1. PERSON has no home
 
-## 3. NVS or LittleFS
+A card stores `"joe"`. An occasion stores `"joe"`. A file is named `joe-2.mp3`.
+**Nothing on the device records that Joe exists.** There is no table, no list,
+no `person_add`. A person is an emergent agreement between three unrelated
+stores, and the only way to enumerate people is to walk `pak/*/name/` and infer.
 
-> **NVS holds pointers and settings. LittleFS holds content, and the description
-> of that content.**
+That is why `person` is CLI-only, why the name search has nothing to search, and
+why `people.json` and `household.json` can disagree about birthdays without
+anything noticing. **This is the missing entity**, and I think it is what you
+were circling in the shower.
 
-| | Store | Why |
-|---|---|---|
-| Which occasions exist, their dates, which audio set each uses | NVS | Fixed-shape, few, written one at a time from a form — per-record atomicity for free, and no parser |
-| Per-band settings | NVS | Read on every tap |
-| Audio | LittleFS | Obviously |
-| **Which clips a set contains, and which slot each fills** | LittleFS, `/sets/<id>/set.json` | Variable-length, list-shaped, arrives as a bundle, authored by someone who is not us |
+The fix is small: one NVS blob, `person[]`, with id, label, and birth m/d — and
+then a birthday is *derived from a person*, not a separate hand-typed occasion
+that happens to mention one.
 
-That last row is the one that matters. If the slot map is *data*, the firmware
-never needs to learn what a birthday is.
+### 2. `OCCASION.theme` is an ambiguous foreign key
 
----
+It names a set `id` (`"birthday"`), but set ids are only unique **within a
+pack**. `media_set_dir()` breaks ties by taking the first pack in number order.
+Install a second pack with a `birthday` set and an existing occasion silently
+changes voice. The honest key is `(pack_n, set_n)` or a namespaced id.
 
-## 4. Extensibility rules
+### 3. Slot 0 is polymorphic on purpose
 
-These apply to every NVS blob. Breaking one of them is how records rot.
+`OCCASION[0]` is not a stored record — it is a view over the trip date in
+appcfg, synthesized on every read, and `occ_set(0)` is refused. That is a good
+decision (one writer for the trip) but it is invisible in any model that draws
+occasions as a uniform table, and it is the kind of thing a new reader breaks.
 
-**1. Size is the version.** Read into a zeroed struct, tolerate a stored record
-that is shorter (missing tail = defaults) *or* longer (extra tail = written by
-newer firmware, take the prefix). No version byte — one at the front would shift
-every existing field's offset and corrupt everything.
+### 4. The portal holds facts the device does not
 
-Forward tolerance is not theoretical. Install a build that appends a field, roll
-back, and without it every band reads `ESP_ERR_NVS_INVALID_LENGTH` and the device
-looks factory-reset. On a project with public OTA, that is a Tuesday.
+`people.json`, `cues.json` (origin/attribution), `themes.json`. Some of this
+*should* stay off-device — attribution is a publishing concern. But birthdays
+and labels are device facts sitting in a laptop file, which is why they drift.
 
-**2. Append only.** Never reorder, resize, or repurpose a field. If a layout
-genuinely must break, rename the namespace (`cd` → `cd2`) and migrate once —
-cleaner than an in-record version byte, and it fails loudly instead of silently.
+### 5. What's already right, and worth not breaking
 
-**3. Zero must mean the old behaviour.** Every appended field reads as `0` on
-every record already on flash. This is the rule that will actually bite: a
-`chance` field stored as "percent likely to play" makes `0` mean *never*, and
-every existing band goes silent on upgrade. Store it as `skip_pct` instead, where
-`0` = never skip = today's behaviour. Same for `occ_mask`: `0` has to mean *all
-occasions*, not *none*.
+- **A card stores a sound *id*, never a path.** Resolved at tap time against the
+  active set, so a band follows the season instead of being nailed to a file.
+- **The active occasion is derived, never stored.** "The device insists it's
+  still Christmas in March" is a state that cannot be represented.
+- **Pack number is the directory.** No central index to fall out of sync with
+  what's on disk.
 
-**4. Never `#pragma pack` an existing struct.** `cd_rec_t` is 8 bytes *because*
-of padding; packing it to 7 makes every record on flash the wrong size.
+## Open questions for the review
 
-**5. Indices into variable lists are advisory.** `idx` points into a set's
-variant list. Re-upload a set with fewer `tail-*` clips and it dangles — treat
-out-of-range as "start over".
-
----
-
-## 5. Audio sets
-
-Today's countdown bank is 99 files in `/cd/`. Splitting it by what actually
-varies:
-
-- **31 numbers + 6 unit words** (`day/days`, `week/weeks`, `month/months`) —
-  occasion-agnostic. "Seventeen days" is "seventeen days" whether it is a trip or
-  a birthday.
-- **~62 framing clips** — `preamble`, `lead-*`, `tail-*`, `today-*`,
-  `tomorrow-*`, `after-*`, `mile-*`, `flavor-*`, `cheeky-*`. *These* are what
-  make it a Disney trip.
-
-So a set is **the framing only**, not a copy of the bank:
-
-```
-/shared/num/17.mp3  days.mp3  weeks.mp3 …    one copy, every set uses it
-/sets/trip/set.json + framing clips
-/sets/bday/set.json + framing clips
-```
-
-A birthday set is ~40 clips rather than 99, and someone forking the project
-records a fifth of what we did. That is the difference between "supported in
-principle" and "someone actually does it".
-
-`set.json` sketch:
-
-```json
-{
-  "id": "trip",
-  "name": "Disney Trip",
-  "voice": "Brian",
-  "numbers": "shared",
-  "slots": {
-    "preamble": ["preamble"],
-    "lead":     ["lead-1", "lead-2", "…"],
-    "tail":     ["tail-1", "tail-2", "…"],
-    "dayof":    ["today-1", "…"],
-    "after":    ["after-1", "…"]
-  }
-}
-```
-
-A set missing a slot degrades to skipping it — never a failed tap. The
-`audio_resolve()` fallback already models this shape.
-
----
-
-## 6. Occasions
-
-```c
-typedef struct {
-    uint8_t kind;        // trip | birthday | holiday
-    uint8_t recur;       // 0 = one-shot, 1 = annual
-    uint8_t taper;       // which speaking-day rule
-    uint8_t flags;
-    int16_t year;        // 0 for annual — month/day only
-    uint8_t month, day;
-    char    set[16];     // -> /sets/<id>/
-    char    label[32];   // "Disney trip", "a birthday"
-} occasion_t;            // append only, forever
-```
-
-Stored as `occ0`…`occ7` in an `occ` namespace. Eight is plenty and keeps
-enumeration trivial.
-
-Per-band, `occ_mask` as a bitmask over those slots is how "Joe's band hears Joe's
-birthday" works without a second table.
-
-**Decide the collision rule before writing the code**, or the code will decide it
-accidentally: when a trip and a birthday are both due on the same tap, the
-proposal is *soonest wins, never two in one tap*.
-
----
-
-## 7. Staging
-
-The window where breaking stored data is free closes at handover. What has to
-happen inside it is small:
-
-1. **Size-tolerant reader** for `store` and `countdown` (~30 lines, shared).
-2. **Move state to RAM** — `day`, `idx`, and the force flag out of `cd_rec_t`.
-   Since that changes field offsets, take the clean break now: new namespace,
-   settings-only record. This is the last moment that is a one-line decision
-   rather than a migration.
-3. **Design near-term fields with zero-means-legacy** (`skip_pct`, `occ_mask`),
-   even before anything reads them.
-4. **Move the number bank** to `/shared/num/`. Cheap now; tedious once sets exist
-   in the wild.
-
-Everything else — `set.json`, the occasion array, the web UI for both — can land
-whenever, because by then appending is free.
-
-`tags` keeps its current layout and simply appends; enrollments are the one thing
-worth preserving.
+1. Does PERSON become a real record on the device? (I think yes.)
+2. If it does, is a birthday an *occasion with an owner*, or a *property of a
+   person* that generates an occasion? The second is fewer facts and no drift.
+3. Do set ids get namespaced by pack, or do we accept first-pack-wins and
+   document it?
+4. Which portal-only fields are device facts that should come home?

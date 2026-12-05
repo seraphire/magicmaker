@@ -36,6 +36,20 @@ void portal_stop(void);
 // looking.
 bool portal_page_seen(void);
 
+// Which copy of the web page is answering: "built-in" (the copy embedded in
+// this image - always, on a shipped device) or "storage (www-local)" while the
+// bench override is on and /spiffs/www/index.html exists.
+const char *portal_page_source(void);
+
 // Forget that, so a newly joined phone gets told where to go even if an earlier
 // one already found the page.
 void portal_clear_page_seen(void);
+
+// The write guard's host/authority matching, as a table of cases, printed and
+// counted into *pass / *total. Called by the `selftest` CLI command.
+//
+// Exposed only so the test can live beside the other selftests while the guard
+// itself stays private to portal.c. It needs no network and no reader: the
+// cases are built from this device's own name, so they mean the same thing on
+// any unit.
+void portal_selftest(int *pass, int *total);

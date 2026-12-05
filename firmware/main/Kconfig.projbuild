@@ -1,0 +1,124 @@
+menu "MagicMaker remote support"
+
+    config MM_REMOTE_SUPPORT
+        bool "Enable remote support (outbound WSS management channel)"
+        default n
+        help
+            Builds the device side of docs/remote-support.md: an outbound
+            WSS connection to a support server, an authenticated interactive
+            session, and a default-deny CLI/HTTP router for it.
+
+            Off by default, and "off" means what it says: with this unset,
+            remote.c's real content is not compiled in at all - remote.o
+            holds nothing but a remote_start() stub that returns immediately
+            - so there is no code path in the shipped binary that can ever
+            open this socket, independent of anything later written to NVS.
+
+    if MM_REMOTE_SUPPORT
+
+    config MM_REMOTE_DEFAULT_URL
+        string "Default remote support server URL (wss://host, no path)"
+        default ""
+        help
+            Compiled-in fallback, used only when NVS holds no "remote/url"
+            yet. Per docs/remote-support.md §5, the management secret and
+            server URL are minted at provisioning time (the workshop's
+            per-device step), not invented by the device - so this exists
+            for bench convenience while iterating on this feature, and an
+            empty default is correct for every build that isn't the bench.
+
+    config MM_REMOTE_SESSION_TTL_S
+        int "Interactive session ceiling (seconds)"
+        default 900
+        help
+            The device's OWN ceiling on how long an attached operator
+            session may run, enforced on the device's own clock
+            (docs/remote-support.md §14: "deadline is device-side, because
+            the server is the party that would benefit from extending it").
+            A `session{state:"attached",ttl:N}` frame can only ever shorten
+            this (the device takes min(N, this ceiling)); it can never
+            lengthen it.
+
+    config MM_REMOTE_ALLOW_PLAIN_WS
+        bool "Allow plain ws:// to private/loopback hosts (BENCH BUILD ONLY)"
+        default n
+        help
+            The compile-time bench exception described in §6.2. Turning
+            this on produces a visibly different, self-announcing binary
+            (a loud warning is logged at every boot, whether or not a plain
+            ws:// URL is actually configured) and even then a ws:// URL is
+            only honoured when its host is RFC1918 private space or
+            loopback - never a public hostname. Every other build reaches
+            the server over wss:// with the IDF certificate bundle, full
+            stop.
+
+            NEVER enable this for a device that leaves the bench.
+
+    config MM_REMOTE_TEST_FAIL_CONN_CREATE
+        bool "TEST HOOK: fail the first conn-task create (exercises supervisor rollback)"
+        default n
+        help
+            Bench-only test hook for the task-supervisor rollback path
+            (docs/remote-support.md §13 addendum): makes remote_supervisor_cb()
+            behave as though the conn task's xTaskCreate() failed, but only on
+            the FIRST task-pair generation after boot - every later
+            (re)creation is real. Lets a hardware run exercise the half-a-pair
+            rollback (s_startup_abort, the worker self-exiting through the
+            normal task_exit_now() path, the supervisor's 5 s backoff) on
+            demand instead of waiting for a genuine OOM.
+
+            NEVER enable this for a device that leaves the bench - it makes
+            remote support fail to connect on its first attempt every boot.
+
+    config MM_REMOTE_DEBUG_JOB_HEAP_MIN
+        bool "DEBUG: log the lowest free heap reached during each remote job"
+        default n
+        help
+            Wraps every remote cli/http job in
+            heap_caps_monitor_local_minimum_free_size_start()/_stop() and logs
+            "job heap local min: <kind> <line/path> <bytes>" when it ends, so a
+            session-time low-water dip can be pinned on the job that caused it
+            rather than inferred from the all-time figure.
+
+            While a job runs, the heap low-water that everything else reads
+            (heap_int_lowwater() in heapstat.h, the `remote` CLI's low-water,
+            the job-done line) reports the local minimum for that job, not
+            the all-time one. That is the point of a debug build and the
+            reason this is never on by default.
+
+            Also times every remote audit append and logs it as
+            "audit: <text> (write N ms)".
+
+            Privacy: the logged line/path is the first 24 characters of the
+            operator's command or request, which can include a card UID or
+            a person's name. It goes to the serial log only (the worker task
+            is excluded from the remote log ring, so it never reaches a
+            remote session) - fine on the bench, another reason to keep it off
+            on any device that leaves it.
+
+    endif
+
+endmenu
+
+menu "MagicMaker test hooks"
+
+    config MM_TEST_ABORT_BEFORE_VALID
+        bool "TEST HOOK: abort a freshly-OTA'd image just before ota_mark_valid()"
+        default n
+        help
+            Rollback rehearsal only (docs/upgrade-rehearsal-2026-11-27.md).
+            When the running image is PENDING_VERIFY - i.e. it has just
+            arrived over the air and not yet been confirmed - app_main logs
+            a loud line and calls abort() immediately before
+            ota_mark_valid(). The bootloader then marks the image ABORTED
+            and boots the previous app: the exact path a v2 image that
+            fails its health confirmation takes in the field.
+
+            An image flashed over serial is never PENDING_VERIFY, so this
+            cannot boot-loop a bench unit; it only ever fires once per OTA.
+
+            Built only through a separate defaults file
+            (sdkconfig.rollbacktest.defaults) into its own build dir. NEVER
+            enable this for an image that is published anywhere.
+
+endmenu

@@ -12,9 +12,14 @@
 // Set the physical strip layout BEFORE leds_init(). Every build differs (strand
 // cut to fit, a dead pixel removed) and one OTA image serves several units, so
 // this is a per-device setting rather than a compile-time count. Values are
-// clamped to RING_LED_MAX / MICKEY_LED_MAX, which is what the buffers are sized
-// to. Defaults come from config.h.
-void leds_set_layout(int ring, int mickey, bool ring_first);
+// clamped to RING_LED_MAX / MICKEY_LED_MAX / GAP_LED_MAX, which is what the
+// buffers are sized to. Defaults come from config.h.
+//
+// `gap` is how many pixels to SKIP between the two segments - spare strand left
+// over when the cut ran long for the ring. They are forced dark and nothing
+// else has to know about them. Zero is the V1 layout, where the segments abut.
+// The order on the chain is: first segment, gap, second segment.
+void leds_set_layout(int ring, int mickey, int gap, bool ring_first);
 
 // Idle-glow colour as 0x00RRGGBB. Scaled by the same dim ceiling the default
 // blue used, so a bright choice can't glare in a dark room.
@@ -48,8 +53,50 @@ void leds_fade_out(void);
 // One frame of the "waiting for a tap" look. Call while idle.
 void leds_idle_step(void);
 
+// One frame of "idle, and something is waiting" - the idle glow with an
+// occasional spark laid over it. An OVERLAY, not a replacement: the bare
+// sparkle is what Wi-Fi joining looks like, and a device with news should not
+// look like a device in trouble. See pending.h.
+void leds_idle_pending_step(void);
+
 // Turn the idle glow on/off at runtime (default follows IDLE_BREATHE).
 void leds_set_idle_enabled(bool on);
+
+// --- quiet hours: the sleepy state (docs/quiet-hours.md, quiet.h) -----------
+// Inside the household's quiet window the device does not speak, and the ring
+// says so: a two-tone wave sitting low, rocking gently about the bottom of the
+// ring - water in a bowl. It REPLACES the idle breathe rather than laying over
+// it (Ben: "it's a night time mode, I would expect it to replace the standard
+// pulsing"); two things breathing at once reads as a fault.
+//
+// `pending` is pending_any(): when something is waiting, the sparkle lives in
+// the dry arc ABOVE the waterline rather than being muted, so "something is
+// waiting" stays true at night in the same visual language it uses by day.
+//
+// The red support indicator is applied in show() and is untouched by any of
+// this, exactly as it is untouched by the idle glow.
+void leds_sleepy_step(bool pending);
+
+// A tap inside the window: the wave climbs both sides to the TOP of the ring
+// and falls back, over about a second (Ben: "splash to the top of the ring and
+// then fall back down, but not make any sounds"). Non-blocking - this only
+// starts it; leds_sleepy_step() draws it. Calling it again restarts the climb.
+void leds_sleepy_splash(void);
+
+// True while a splash is still running, so a caller can keep stepping until
+// the water has settled rather than cutting it off mid-air.
+bool leds_sleepy_busy(void);
+
+// Where the bottom of the ring is: an offset from index 0, which is bottom
+// centre on every unit built so far. Only the sleepy wave reads it. Out-of-
+// range values are wrapped, never rejected - a support session getting this
+// wrong should look rotated, not break the animation.
+void leds_set_ring_bottom(int offset);
+
+// One lit pixel at the configured bottom, everything else dark. The question
+// down a phone line becomes "is the lit one at the bottom?" rather than "does
+// the wave look right?".
+void leds_bottom_marker(void);
 
 // One frame of the "you're in program mode" look (slow amber breathe).
 void leds_prog_step(void);
@@ -63,6 +110,11 @@ void leds_setup_step(void);
 // once. Non-blocking (call repeatedly, ~50 fps); it keeps twinkling for as long
 // as you keep calling it, so it can run for the whole "connecting to Wi-Fi" wait.
 void leds_sparkle_step(void);
+
+// One frame of the swirl (ANIM_SWIRL): the comet steps one pixel round the ring.
+// Non-blocking, call repeatedly (~50 fps) for as long as the wait lasts. `rgb`
+// 0 is white. Hold the strip with leds_acquire() around the loop.
+void leds_swirl_step(uint32_t rgb);
 
 // Button hold-cue: solid color while a long press is building, so you can see
 // which mode you're about to enter. 0 = off, 1 = program (amber), 2 = Wi-Fi
@@ -104,12 +156,27 @@ typedef enum {
     // show would oversell a one-liner. New ids go before ANIM_COUNT and after
     // the existing ones - the values are stored in NVS against enrolled bands.
     ANIM_PULSE,
+    // A white comet circling the ring - Be Our Guest's opening, standing on its
+    // own. Assignable like any other, and what a tap shows when its sound
+    // cannot start straight away (Ben, 15 Sep 2026). `rgb` recolours the comet.
+    ANIM_SWIRL,
     ANIM_COUNT
 } anim_id_t;
 
 // Play a full animation by id (blocks for its ~few-second duration).
 // Start the sound just before calling this.
 void leds_play(anim_id_t id);
+
+// Same, with an optional colour (0x00RRGGBB; 0 = the routine's own default).
+// The colour replaces the routine's BODY colour and nothing else: CELEBRATE's
+// green, WELCOME's gold body (the bright head pixel and the twinkle highlight
+// are unchanged), ENCHANTED's purple body (white head/twinkle unchanged),
+// BEOURGUEST's ring blue (the gold face is unchanged), PULSE's amber. RAINBOW
+// and FIREWORKS ignore it outright - one IS every colour, the other is
+// deliberately multicoloured, and a parameter that does nothing there is the
+// correct behaviour, not a gap. leds_play(id) is this with rgb 0, so every
+// existing caller is unchanged. See docs/animation-cues.md 5.
+void leds_play_rgb(anim_id_t id, uint32_t rgb);
 
 // Register a check the blocking animations poll at every frame boundary; when it
 // returns true they abandon the show immediately. Lets a new band tap cut a long
@@ -121,3 +188,68 @@ void leds_set_abort_check(bool (*fn)(void));
 // animations hold their final colour; the lively ones (rainbow/fireworks/gold/
 // purple) keep moving. Call repeatedly (~50 fps) while audio is still playing.
 void leds_sustain_step(anim_id_t id);
+
+// Same, with the optional body colour leds_play_rgb() takes - and it has to
+// match whatever leds_play_rgb() painted, or the sustain frame would visibly
+// jump to a different colour once the sound outlasts the choreographed show.
+// leds_sustain_step(id) is this with rgb 0.
+void leds_sustain_step_rgb(anim_id_t id, uint32_t rgb);
+
+// --- naming, for content that arrives as a document rather than as code -----
+// docs/animation-cues.md's lowercase vocabulary: celebrate, welcome,
+// fireworks, rainbow, enchanted, beourguest, pulse, swirl. Case-insensitive, and
+// "be-our-guest" (with the hyphen) is accepted as an alias, matching both the
+// legacy cue id (sounds.c's KNOWN[]) and the upper-case DEMO_MODE spellings
+// main.c prints ("BE-OUR-GUEST" compares equal to "beourguest" the same way
+// "CELEBRATE" compares equal to "celebrate").
+//
+// Returns -1 for anything else, so a caller can IGNORE an unrecognised name
+// rather than fail: an older firmware meeting a pack's anim.json or a set's
+// script.json built for a newer vocabulary has to degrade, not refuse the
+// document whole.
+int anim_from_name(const char *name);
+
+// The canonical lowercase spelling of `id`, or NULL if it is out of range.
+// The inverse of anim_from_name() - used to print which animation a decision
+// landed on ("countdown why", the anim CLI command).
+const char *anim_name(anim_id_t id);
+
+// Parse "#RRGGBB" (case-insensitive hex, exactly that shape) into a
+// 0x00RRGGBB value. False - `out` left untouched - for anything else: a
+// leading '#' this build doesn't confirm, a wrong length, a non-hex digit.
+// Shared by anim.json and script.json's "show" block so the two documents
+// cannot come to disagree about what a colour string means.
+bool leds_parse_color(const char *s, uint32_t *out);
+
+// The name/colour parsing above, run by `selftest` - table-driven, no strip
+// or NVS involved.
+void leds_anim_selftest(int *pass, int *total);
+
+// --- remote support indicator (docs/remote-support.md §7) ------------------
+// Reserved overlay: while `on`, one ring pixel is forced solid red at every
+// point this file actually transmits to the strip - not as a call site added
+// to each animation, but at the handful of spots in leds.c where a frame
+// reaches led_strip_refresh()/led_strip_clear(). That is what makes it win
+// over idle breathing, leds_play()'s choreography, a leds_acquire()'d
+// sequence and leds_off() alike: there is no path to the hardware that
+// bypasses it. Only remote.c may call this - it is the device's one true
+// statement of "an authenticated operator is attached right now", and no cue,
+// pack or CLI command may dim, retime or repaint it.
+void leds_set_remote_indicator(bool on);
+
+// --- the brownout cap (leds.c) ----------------------------------------------
+// A unit that has come up from a brownout latches a per-channel ceiling on
+// everything it draws, and holds it until somebody clears it by hand. Set at
+// boot inside leds_init(); 0 means not latched.
+//
+// This is a seatbelt for real units on marginal supplies, NOT a fix for a
+// starved rail - see the long note in leds.c for why peak current, not frame
+// energy, is what is being bounded, and for the three ways the latch silently
+// does not fasten.
+uint8_t leds_brownout_cap(void);
+
+// Set or clear the cap by hand. 0 clears it. Deliberately a command and never
+// a heuristic: a device that un-capped itself after a few good boots would do
+// so on exactly the supply that is about to fail again. Writes NVS only when
+// the value actually changes.
+void leds_brownout_set_cap(uint8_t cap);

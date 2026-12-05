@@ -12,4 +12,8 @@ dependencies:
   # the 9.9 MB data partition from filling up. Decoding is streamed frame by
   # frame, so RAM use doesn't depend on how long a clip is.
   chmorgan/esp-libhelix-mp3: "^1.0.3"
+  # Remote support's WSS transport (docs/remote-support.md). Only linked in
+  # when CONFIG_MM_REMOTE_SUPPORT=y pulls remote.c's includes into the build;
+  # the dependency itself costs nothing when the feature is off.
+  espressif/esp_websocket_client: "^1.3.0"
   idf: ">=5.0"

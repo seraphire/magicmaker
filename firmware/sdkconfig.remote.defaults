@@ -1,0 +1,7 @@
+# Bench build for verifying remote support. Build it in the normal
+# firmware\build directory - NEVER a second build dir (-B ...): each new build
+# dir creates its own littlefs_py_venv, which CLAUDE.md forbids on this machine.
+# The firmware coordinator sets these two options in firmware\sdkconfig for the
+# remote-ON build and restores the default (remote-off) config afterwards.
+CONFIG_MM_REMOTE_SUPPORT=y
+CONFIG_MM_REMOTE_ALLOW_PLAIN_WS=y

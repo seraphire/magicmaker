@@ -10,10 +10,18 @@
 
 #define BAND_NAME_MAX 32   // friendly name cap (bytes, UTF-8 aware)
 
-// Clean an inbound free-text name in place: drop ASCII control chars and the
-// HTML-dangerous < > ", trim surrounding spaces, and truncate to BAND_NAME_MAX
-// bytes without splitting a UTF-8 character. Used for band names and the device
-// name (NOT Wi-Fi creds, which may legitimately contain any character).
+// Clean an inbound free-text string in place: drop ASCII control chars and the
+// HTML-dangerous < > ", and trim surrounding spaces. No length cap - the
+// caller's buffer is the only limit. Use this for any field WIDER than
+// BAND_NAME_MAX (a person's alias list, say), where the name cap would cut a
+// legitimate value in half with nothing to say that it had.
+void bands_sanitize_text(char *s);
+
+// bands_sanitize_text(), then truncate to BAND_NAME_MAX bytes without splitting
+// a UTF-8 character. Used for band names and the device name (NOT Wi-Fi creds,
+// which may legitimately contain any character). Only for buffers of
+// BAND_NAME_MAX or less: on a wider one the cap, not the buffer, decides where
+// the value ends, and it does it silently.
 void bands_sanitize_name(char *s);
 
 // Record the most recently scanned band. RAM only - a reboot forgets it (just

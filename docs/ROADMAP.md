@@ -42,6 +42,18 @@ delivers delight is the same pipe that delivers everything else.
 
 Everything else on this page rides OTA. These don't.
 
+- **#94 Before any public release: a chime we may publish, and one real run of
+  the release checks.** `claude/upgrade-safety` compiles a few must-have clips
+  into the firmware (`firmware/main/embedded/`) so a device with missing audio
+  still speaks. One of them is `chime.mp3`, which is the Adafruit-sourced chime
+  SHIPPING.md classes as *sampled* - and the firmware binary is a PUBLIC GitHub
+  release asset. Replace it with a chime of our own (Made, not Sampled) before
+  cutting a release from that branch. Same pass: check the ElevenLabs prompts
+  embedded beside it were generated on the paid plan. Also run `tools/release.ps1`
+  once for real (on the Windows box, `-WhatIf` or a bench target): its new
+  safety checks (test hook, PSRAM/rollback, 1.5.0 manifest limits) were written
+  where no PowerShell exists and have never executed.
+
 - **#35 Occasions: several countdowns, each with its own window** — replaces the
   single trip date with up to 8 records. `lead_days` rather than a start date:
   Christmas with `lead_days: 24` wakes on 1 December *every year* with nobody
@@ -297,7 +309,7 @@ future sync or the switch isn't worth having.
 - **#50 Pressure, not gates** — replaces the daily mark, the taper and the
   cheeky streak with one mechanism: anything that *didn't* play gets more
   likely on the next tap, and resets when it fires. Written up in full in
-  [sound-selection.md](sound-selection.md).
+  [audio-selection.md](audio-selection.md).
   The bug that forced it: at 167 days out `is_speaking_day` falls to
   fortnightly, `167 % 14 = 13`, so the countdown could not be demonstrated at
   all — invisible thirteen days in fourteen, and most invisible when the trip
@@ -388,7 +400,7 @@ future sync or the switch isn't worth having.
   The obvious first step is a **per-band chance** — "Chimes 50% of the time,
   random the other 50%". That makes `always` mean `100%`, turns the 5% into a
   default rather than a rule, and closes the last inconsistency in
-  [sound-selection.md](sound-selection.md).
+  [audio-selection.md](audio-selection.md).
 
   But that's the narrow version, and it's worth designing for the wider one
   before building the narrow one, because they want different storage:
@@ -574,6 +586,1073 @@ of this after the gift is handed over.
   device becomes a cue player, or the page invites them to set the next trip.
   **This one is about the gift, not about v2**, and it arrives on a known
   date — which makes it the rare deadline that can be prepared for calmly.
+
+- **#71 Say their name.** A vocative clip spliced in after the preamble —
+  `[preamble] [name] [lead] <count> [tail]`. One recording per person that
+  composes with every phrase ever written, where a name *inside* a sentence
+  needs that sentence re-recorded per child.
+
+  **The person is a separate vector from the card label.** A label says what
+  the card is ("Joe's MagicBand", "utility card"); a person says who it is for.
+  Many cards map to one person, plenty of cards map to none, and the vocabulary
+  isn't only names — "big guy", "bro", "sis", "mom". An earlier draft of this
+  item proposed slugging the label, which conflates the two and mangles
+  anything with an apostrophe.
+
+  Storage costs nothing: [bands.h](../firmware/main/bands.h) already keeps
+  friendly names in their own NVS namespace outside `entry_t`, so the person is
+  a second key there and `entry_t`'s 15 bytes of headroom stay unspent.
+
+  **Layout: `cd/names/joe`**, shared across every occasion, with
+  `cd/sets/<set>/names/joe` available as an override. This needs no resolution
+  change — `cd_logical()` builds `sets/%s/%s`, so a name containing a slash
+  already works, and `split_logical()` pools `names/joe-1` correctly.
+
+  The directory earns its place for a reason that isn't tidiness. **A pack can
+  ship a catalogue of hundreds of names and the device should pull only the ones
+  registered on it.** That's the one genuinely new mechanism here: manifest
+  entries fetched *on demand* rather than synced wholesale — the same machinery
+  a future "download the Christmas set in December" wants. Note that
+  `assets.c:353` only deletes what an explicit `remove` list names, so a
+  catalogue makes it possible to accumulate orphans; on-demand fetch wants a
+  matching sweep.
+
+  Full design, including the recording economics:
+  [personalization.md](personalization.md).
+
+- **#73 A personal layer for sounds you recorded yourself.** Not "attach a
+  personal cue to a theme" — that puts your recording inside a bundle a pack
+  update can replace, and inside something that might later be shared.
+
+  Instead, one more layer above the theme, which `sounds_init()` is already
+  shaped for:
+
+  ```
+  mine/sets/<theme>/cues/<id>   yours, only while that theme is active
+  mine/cues/<id>                yours, always
+  sets/<theme>/cues/<id>        the pack's rendition
+  cues/<id>                     core
+  ```
+
+  **Two personal levels, because there are two different wishes.** *"My chime,
+  always"* is `mine/cues/`. *"I like this Christmas pack but not its chime"* is
+  `mine/sets/xmas/cues/` — and without the second, the only way to get it is to
+  edit somebody else's pack.
+
+  Keep `sets/` in the path rather than `mine/xmas/cues/`. It makes the personal
+  tree **structurally identical to a pack tree**, so `make-pack.ps1`, the
+  splitter and every path helper work on it unchanged — a personal layer is just
+  a pack you happen to host in a folder instead of on a URL. Dropping `sets/`
+  saves five characters and buys a second layout to support forever.
+
+  ### And that means it holds recordings, not just cues
+
+  A pack tree has `cd/` as well as `cues/`, so the personal layer does too — and
+  that turns out to be where anything you record yourself belongs:
+
+  ```
+  mine/cd/names/gran.mp3            a name nobody pre-generated
+  mine/sets/xmas/cd/tail-1.mp3      your own closer for somebody's pack
+  mine/cd/names/joe-poss.mp3        a better take than the one you shipped
+  ```
+
+  This is the other half of #71. The catalogue covers common names cheaply and
+  on demand; `mine/cd/names/` covers **the ones nobody will ever pre-generate** —
+  an unusual spelling, a nickname, a grandmother. Neither alone is enough: a
+  catalogue cannot anticipate every household, and recording every name by hand
+  is the thing the catalogue exists to avoid.
+
+  So `cd_logical()` gains the same two entries at the top of its search path
+  that `sounds_init()` does:
+
+  ```
+  mine/sets/<theme>/cd/<name>
+  mine/cd/<name>
+  sets/<theme>/cd/<name>          } today's path, unchanged
+  cd/<name>                       }
+  ```
+
+  Four lines in one function, and every family — names, tails, numbers, the
+  lot — becomes something an owner can override without touching anybody's
+  pack.
+
+  Three things fall out at no extra cost. Your recording overrides **any**
+  theme without editing that theme. A pack update cannot clobber it, because
+  nothing in a pack writes there. And it is structurally unpublishable — it
+  belongs to no bundle, so no `-Source` tree sweeps it up.
+
+  It also answers something the current model cannot: *I like this Christmas
+  pack but not one of its sounds.* Today that requires editing the pack.
+
+  **Not needed for the base state** — the shipped cues cover a device out of
+  the box, and a brand-new sound with its own id needs none of this; it is just
+  a cue. This is only for re-dressing an id somebody else supplied.
+
+  Distinct from the *personal audio* provenance class in SHIPPING, which is
+  about what may be published. This is about resolution order. They meet at the
+  fact that neither ever ships.
+
+  > **Correction to the claim above:** "a pack cannot clobber it" is only true
+  > if the device enforces it. Nothing stops a manifest listing `mine/...`, and
+  > a pack that did would silently overwrite somebody's own recordings — the
+  > worst possible thing to lose, because they cannot be re-downloaded from
+  > anywhere. **`mine/` must be writable only by a source the owner marked as
+  > theirs**, and refused from every other. Same shape as `assets.c`'s existing
+  > refusal to remove anything under `sys/`: a narrow, stated exception in the
+  > one place a network-supplied path could do real damage.
+  >
+  > **Second correction, 21 Aug:** the line above used to cite that refusal as
+  > covering `chime` *and `Program/`*. `is_protected()` covers `sys/` and `my/`
+  > only — `Program/` was never in it. And the shape this entry wants to borrow
+  > is only half built: `is_protected()` is consulted on the **remove** path
+  > (`assets.c:535`) and in `audit` (`:839`), and **nowhere on the write path**,
+  > so a manifest listing `my/name/joe.mp3` in `files[]` still overwrites a
+  > household recording today. That is exactly the hazard this entry names, and
+  > it remains open. See `docs/upgrade-staging.md` §3.6.
+
+- **#87 Two places discard a `put_random` return where the comment beside them promises all-or-nothing.**
+  Found 22 Aug by an independent port of `docs/audio-rules.md` §4–5 — the
+  implementer asked whether `put_count()` gates on `have()` or on the draw, and
+  reading the source to answer it turned up that **the two branches of the same
+  function disagree**. Latent today, silent when it fires.
+
+  ```c
+  // baked tier loop - gated on the DRAW. Correct.
+  if (put_random(paths, n, max, baked)) return true;      // fails => step coarser
+
+  // compound branch - gated on have(), ALL THREE RETURNS DISCARDED
+  if (have(wk) && have(dy) && *n + 3 <= max) {
+      put_random(paths, n, max, wk);
+      put_random(paths, n, max, "and");
+      put_random(paths, n, max, dy);
+      return true;                                        // true regardless
+  }
+  ```
+
+  The comment directly above the compound branch states the intended rule:
+  *"Needs `and` plus both parts, and emits nothing unless all three resolve —
+  half a compound phrase is worse than the simple one it replaced."* **The code
+  is best-effort; the comment describes all-or-nothing.**
+
+  **Second instance, same class** (`countdown.c:744`):
+
+  ```c
+  if (have("after-howto") && chance(25)) put_random(paths, &n, max, "after-howto");
+  else if (!put_random(paths, &n, max, "after")) return 0;
+  ```
+
+  `have()` true, the 25% lands, the draw fails silently, and `after` is never
+  reached — so the reader emits **a preamble and nothing else**, one time in
+  four. This appears to be the only reachable route to the A10 abandon case.
+
+  **What makes it fire: `have()` is presence, the draw is playability, and they
+  are not the same test.** `have()` succeeds when `audio_variants()` enumerates
+  at least one member. The draw additionally has to resolve the canonical
+  filename and find it non-empty. Two documented ways to satisfy the first and
+  fail the second, both in `audio-rules.md` §1.3 and §8:
+
+  - a **zero-padded** variant — `d16-007.mp3` enumerates as variant 7, and the
+    draw reconstructs `d16-7.mp3` with `%u`, which does not exist
+  - a **zero-byte** file — counted by the enumerator, treated as absent by the
+    player (`audio.c:553`)
+
+  **Not reachable in today's tree** — the U-family fires nowhere against
+  `data/`, so no pool is currently present-but-unplayable. That is what makes
+  this latent rather than live, and it is also why it has never been heard.
+
+  **Consequences when it does fire, both silent:**
+
+  | where | what the reader says |
+  |---|---|
+  | compound, `wk` or `dy` unplayable | *"…and two days"* — half a phrase, and no coarser tier is tried |
+  | `after-howto` unplayable | a preamble alone, 25% of taps |
+
+  **Fix:** honour the returns. The compound branch should rewind and fall
+  through to the tier loop rather than return true; `after-howto` should fall
+  through to `after` rather than consume the branch. Both are the shape already
+  used correctly elsewhere in the same file — `put_owners_poss()` and the
+  personal closer both capture `int before = *n` and rewind.
+
+  > **The general lesson, worth more than the two fixes.** This file is unusually
+  > well commented, and that is exactly what hid it: the comment asserted the
+  > invariant so clearly that nobody checked the lines beneath it. **A port
+  > written from the comments would be right and the firmware wrong.** Model the
+  > code, not the prose — and where a comment states an invariant, that is a
+  > place to go and verify rather than a reason not to.
+
+- **#86 Split the feed into two documents: one that publishes a theme, one that administers the device.**
+  Proposed 22 Aug, while asking whether "management feed" and "media feed" were
+  two things. They are — but not the two the current schema describes. **v3
+  shape; nothing here is v2 work.**
+
+  **Today there is one document and two `kind`s.** A `public` feed and a
+  `manage` feed share a schema; the device simply ignores `people[]` on a
+  public one. The trust boundary is therefore *honoured*, not *structural* —
+  which is the same weakness #78 exists to complain about: a rule written in a
+  document instead of enforced by the thing that reads it.
+
+  **The proposal:**
+
+  | | Thematic document | Management document |
+  |---|---|---|
+  | carries | the pack: sounds, themes, cue and asset URLs, and the names the voice **can pronounce** | `people[]`, dates, events, and which theme each event uses |
+  | published | at an unguessable URL, not broadcast | private, maintained by the household |
+  | author | whoever made the voice — possibly a stranger | the household |
+  | occasions | allowed, but **never with celebrants** | with celebrants |
+
+  **One URL on the device.** The management document is the only thing seeded;
+  everything else is discovered from it. Today a device carries `assets_url`
+  per channel *and* a feed subscription list. This collapses both to one thing
+  to type, to seed, and to get right — which matters most for a device that
+  ships to a house nobody can visit.
+
+  > **The invariant that makes the split safe: a thematic document may carry
+  > occasions but MUST NOT carry celebrants.** Halloween belongs to nobody.
+  > This is schema-enforceable, and it is what lets the split survive the
+  > argument the spec already makes against splitting.
+
+  **That argument, and why this cuts elsewhere.** `feed-format.md:364` says
+  `people[]` and `occasions[]` are *"one document because they are one act of
+  administration, and splitting them would let a device hold celebrants naming
+  people from a roster it had not fetched yet."* That is correct and it kills
+  "people here, occasions there". **This seam is publishing vs administration**,
+  and celebrants stay with the roster on the management side, so the objection
+  does not apply. `feed-format.md:364` should cross-reference this entry, or the
+  next reader will think it was already settled.
+
+  **The pack is a pronunciation bank, not a roster.** `joe-1.mp3` publishes
+  "this voice can say the name Joe" — not "Joe lives here". The private fact is
+  the association, and that is on the management side. So a pack should ship
+  names **generously**: more names means more households it serves, and
+  `somebody-poss` (#80) catches the rest. No audio has to move for this split.
+
+  **A new check falls out of it, and it is worth having.** The roster and the
+  pack's name capability are two different lists, and the join between them
+  decides whether the device says "Joe's birthday" or "somebody's birthday".
+  Today that is discoverable only by listening. With the pack advertising what
+  it can pronounce, an authoring tool can report it before anything ships — and
+  report it correctly, as a **join with two valid answers** (record the name, or
+  accept the anonymous form), rather than as a defect in either document.
+
+  **Names are fetched selectively, and that is forced by a real ceiling — not
+  chosen.** A pack's name space is a *pronunciation bank* and may hold hundreds
+  of recordings; a household uses a handful. It cannot simply all be synced:
+  `installed.json` is capped at `INSTALLED_MAX` 24,576 bytes and costs ~92.5
+  bytes per entry (measured 20 Aug: 15,448 bytes for 167 files), so a device
+  can track roughly **265 files in total**. The pack published on 22 Aug is
+  already 172 of them — 65% of the ceiling, about 27 files below the warn line.
+  **One hundred names in two forms is 200 files and would exceed it on its
+  own.**
+
+  This is why the names belong in their own document that the device draws
+  from rather than mirrors. It works because `installed.json` records *"path →
+  sha256 we currently have"* — what is on disk, not what a manifest offers — so
+  a pack may advertise five hundred names and a device that needs eight tracks
+  eight.
+
+  > The failure mode is survivable but not free, and worth knowing before
+  > designing against the ceiling. Since 20 Aug an oversize record degrades to
+  > keeping the pack version and dropping the per-file entries, so a sync costs
+  > a full hash pass rather than losing track of what was applied. Before that
+  > fix, one byte over read back as "nothing is installed" — silently, and
+  > self-perpetuating, because the empty record meant the short-circuit never
+  > fired and the whole bank was re-hashed and rewritten every six hours.
+
+  **What it changes:** `assets_url` stops being device configuration and becomes
+  something the management document supplies. That is `packs[]` promoted from a
+  section to a document, so it lands on **#61** (post-v2, multi-source packs)
+  and on **E7**, the declarative feed. It also supersedes the "third feed kind"
+  question closed on 22 Aug: a third kind was wanted because one document does
+  two jobs, and this removes the reason rather than adding the kind.
+
+- **#85 The gift is owed a retirement it cannot receive until it is on v2.**
+  Opened 22 Aug, at the moment the additive pack was published. This is a
+  TRACKING entry: no work to do on it, a dependency to remember.
+
+  Pack **`2e00e85eee3f`** went live that evening — additive, `requires_fw 1.3.0`,
+  **no `remove[]`**. It carries the trimmed sung day-of bed and the whole tree at
+  32k, and a 1.5.0 device takes it happily because replacing a file at the same
+  path retires nothing.
+
+  What it does **not** carry is the retirement of
+  `pak/1/set/2/preamble-full.mp3` — 246,848 bytes that no code path can reach
+  (see #79). It is still resident on the gift and will stay there.
+
+  **Why it could not go in this pack.** `make-pack.ps1` refuses a retiring pack
+  at `RequiresFw 1.3.0`, and it is right to. Raising the floor to 1.6.0 to allow
+  the removal would make the gift **defer the entire pack** — leaving it to pull
+  2.4 MB over the air in someone else's house, which is the exact failure the
+  staging plan exists to prevent. Content now beat 246 KB later.
+
+  **The dependency, stated plainly:**
+
+  > **The gift must reach v2 before `preamble-full` can be retired**, because
+  > only firmware that can be told to let go will let go. When that release
+  > lands, publish with `-Remove pak/1/set/2/preamble-full.mp3` and keep the
+  > entry listed until every device has synced at least once.
+
+  Nothing breaks while this is outstanding. The file is inert — three
+  independent reasons it can never play are recorded in #79 — so the whole cost
+  is 246,848 bytes of flash on one device. It is on this list so that the v2
+  release does not ship without somebody remembering it was waiting.
+
+- **#84 A generic line has to be re-recorded for every theme, because a pack has nowhere to keep a shared one.**
+  **DONE 4 Sep 2026** — `cd_logical()` searches three tiers, the middle one
+  being the speaking pack's `common/`, and `$MAP` deploys it. Ten selftest
+  checks assert the order; `selftest` 107/107 on magic2. The clips that were
+  unreachable are reachable: the Caretaker counts in his own voice.
+
+  **What shipped is the masking form, not the weighted union.** The theme's
+  pool still wins outright when it has the id; `common/` answers only when the
+  theme has nothing. That fixes every case on the critical path, because the
+  case that hurt had an EMPTY theme pool — his sets carry no numbers at all, so
+  union and masking are indistinguishable there. Mixing the two pools 3:1 is
+  now **#90**, along with the two changes it needs and this one did not.
+
+  > **Also specified as `docs/audio-rules.md` §9**, whose §9.2 is now built and
+  > whose §9.3 is not. Same proposal, two documents. Change both or neither.
+
+  Found 21–22 Aug, while writing the session-5 recording script and noticing
+  that its group D was five clips of work to make *one* theme behave the way
+  another already does. Verified against `countdown.c`, `build-audio.ps1` and
+  the built pack.
+
+  **The symptom first.** `themes/birthday/` has **no `tail-N` at all**;
+  `themes/trip/` has thirteen. So an unowned birthday says the number and then
+  stops. The personal closer is gated on there being an owner —
+
+  ```c
+  bool personal = false;
+  if (s_owner[0] && !(mile && chance(50))) {      // countdown.c:845
+  ```
+
+  — and with no owner the whole block is skipped, so it falls through to
+  `countdown.c:861`, which draws from a `tail` pool that set/2 does not have.
+  Nothing lands after the count.
+
+  **And it is worse than one missing pool.** `docs/v2-completion-plan.md` §5
+  records that the `anniv` set has **no clips in any pack**. A new theme cannot
+  exist today without a full recording session — most of it spent re-reading
+  words that are not specific to the occasion at all. *"to go!"*, *"left to
+  go!"*, *"and counting!"* are the same sentence in a trip, a birthday and an
+  anniversary, and there is nowhere to say so.
+
+  **Half the mechanism already exists.** `cd_logical()` (`countdown.c:144`)
+  searches `<setdir>/<name>` and then `/spiffs/sys/num/<name>` for **every**
+  pool id, not just numbers — so a shared clip in the floor would already
+  resolve for a theme that lacks its own. The open question is not *whether*
+  a shared tier works. It is *where the shared bank lives.*
+
+  **Not in `sys/`, and `cd_name()` already argues why:**
+
+  > *"a Cake Fairy birthday that borrows one word from a different speaker
+  > mixes two people inside one sentence. You find that by listening, which is
+  > the worst way to find anything. A missing character rendition should fall
+  > back to the shared bank, not to a different speaker."*
+  > — `countdown.c`, the header comment above `cd_name()` at `:222`
+
+  `sys/` is the **floor**: shared across every pack, and shipped in the
+  LittleFS **image** — `countdown.c:22` says it outright, *"the counting bank,
+  shipped in the image"*. Put one pack's generic tails there and two things
+  break at once. Every *other* pack's themes start borrowing Walter's voice
+  mid-sentence, which is exactly the crossing the comment above forbids; and
+  adding a tail becomes a firmware image update instead of an ordinary pack
+  update.
+
+  **The right home is pack-level — and the pattern is already committed to.**
+  `cd_name()` resolves a name through four tiers and ends at
+  `pak/<n>/name/<id>`: a **pack-scoped bank, shared across that pack's themes,
+  in that pack's own voice.** `common/` is that same shape applied to framing
+  clips instead of to people. It ships in an ordinary pack.
+
+  | tier | holds | example |
+  |---|---|---|
+  | `<setdir>/<name>` | this theme's own reading | `pak/1/set/2/tail-you-1` |
+  | `pak/<n>/common/<name>` | **new** — this pack, every theme, one voice | `pak/1/common/tail-3` |
+  | `sys/num/<name>` | the floor, every pack | `sys/num/until-1` |
+
+  Resolution order: `<setdir>/<name>` → `pak/<n>/common/<name>` →
+  `sys/num/<name>`. Specificity first, which is the rule `cd_logical()` already
+  states at its own header — *only specificity earns precedence*, and being in
+  the image makes `sys/` the most **reliable** source rather than the most
+  specific one.
+
+  **Mix, don't mask.** `cd_logical()` is first-hit-wins, so a theme holding a
+  single clip of its own would make the whole shared bank invisible to it. The
+  goal is the opposite: **favour the theme's reading, but still mix the shared
+  ones in**, so variety grows for every theme without anybody re-recording. A
+  weighted tier pick, in the idiom this file already speaks — sketch, not a
+  patch:
+
+  ```c
+  // the theme's own reading most of the time, the pack's shared bank the rest
+  bool use_common = have_common && (!have_theme || !chance(70));
+  ```
+
+  `countdown.c` already spends `chance(35)` on the lead (`:793`) and
+  `chance(85)` on the tail (`:861`), so a percentage is the house unit here and
+  the change needs no new vocabulary.
+
+  > **The wrinkle that must be designed around rather than discovered.**
+  > `put_random_slot()` (`countdown.c:286`) stores the chosen variant
+  > **number** in `s_last[slot]` for no-repeat — *"the variant NUMBER, not a
+  > position in the list"* — and that number is **persisted**, packed with the
+  > other slot into one `int16_t` by `seen_load()`/`seen_store()`
+  > (`countdown.c:378–386`). Union two directories and "variant 2" stops being
+  > an answer: the theme's take 2, or `common/`'s? The device would then
+  > silently avoid the wrong clip, and the only symptom is one clip that never
+  > plays — **findable by listening**, which is precisely the failure mode the
+  > `cd_name()` comment above exists to prevent.
+  >
+  > **Fix:** tag the tier in the top bit — `0x80 | n` means `common/`. Seven
+  > bits leaves 127 variants per pool against an `AUDIO_VARIANT_MAX` of 32
+  > (`audio.h:55`), and the **stored format does not change size**, so there is
+  > no record migration and no v2 upgrade step. Decide it now; it is invisible
+  > until it is wrong.
+
+  **The `$MAP` row is trivial**, `common/` being a peer of `names/` rather than
+  a theme — which is the load-bearing detail, because a directory under
+  `themes/` is expanded by `ExpandRow` into a set and looked up in `$SETNUM`,
+  which knows only `trip` and `birthday` (see **#81**):
+
+  ```powershell
+  @{ Pack = 'walt-imagineering'; From = 'common'; Pub = 'common'; Dep = 'pak/#/common'; Profile = 'count' }
+  ```
+
+  `build-audio.ps1` already explains the precedent in its own header: *"names/
+  sits at the root as a peer of sets/, not under sys/. It is pack content, not
+  the floor."* `common/` is pack content for the same reason and belongs beside
+  it.
+
+  **The payoff.** Group D of the session-5 script stops being *"five birthday
+  tails"* and becomes *"five Walter tails"*, serving trip, birthday and
+  anniversary at once. And `anniv` becomes viable for the first time: a new
+  theme then needs only the lines that are genuinely distinctive to it, with
+  the framing already recorded. Every theme after the first gets cheaper — the
+  same trade the guaranteed floor (#57) bought for packs, one layer down.
+
+- **#83 The web page cannot assign a person to a card at the moment you add it.**
+  Found 21 Aug, by trying to do exactly that. `www/index.html`.
+
+  The **"New band scanned"** box offers three fields — Name, Sound, Countdown —
+  and calls `save(uid, name, sound, cdmode)`. There is no person field. Every
+  *existing* band in the grid below renders `For: <person dropdown>` and posts
+  `/api/band {uid, person}` on change, so the capability is there; it is simply
+  absent from the one moment somebody knows whose band it is, because they are
+  holding it. The workaround is to save the band first and then set the person
+  from its card, which is not discoverable.
+
+  **Fix:** add `'<label>For</label>'+persSel('')` to the new-band box, read
+  `.psel` in the `.go` handler, and give `save()` an optional fifth argument.
+  `persSel()` already exists and builds the dropdown from `window.MM_PEOPLE`.
+
+  > **The subtlety that makes this more than a five-line change:** `save()` is
+  > shared. `person` must go into the payload only when actually supplied —
+  > posting `person: undefined` from another caller would read as an explicit
+  > clear, and **absent must mean leave alone**. That rule has been broken four
+  > times in this project already. Optional-and-omitted, not defaulted.
+
+  Only lands on a reflash, or on an OTA release cut with
+  `-Assets www/index.html` — which plan §6 warns must not be forgotten anyway.
+
+- **#82 The player logs the wrong bitrate for 32k files — NOT A BUG. Closed.**
+  Recorded so nobody investigates it twice. Found 21 Aug; it cost an hour.
+
+  Every 32 kbps file reports as **56 kbps**; 64 kbps files report correctly.
+  Reproduced across three profiles (`count`, `speech`, and a `sys/prompt`), so
+  it tracks the rate rather than the folder.
+
+  It is not the decoder and it is not the files. `audio.c:487` prints
+  `fi.bitrate` from `MP3GetLastFrameInfo()`, which truthfully describes **the
+  frame it just decoded** — and the first frame of an ffmpeg MP3 is the
+  `Info`/Xing CBR tag, not audio:
+
+  ```
+  today-1.mp3       offset 45   56 kbps  182 bytes  Info   <- header frame
+                    offset 227  32 kbps  104 bytes  audio
+  be-our-guest.mp3  offset 45   64 kbps  208 bytes  Info
+                    offset 253  64 kbps  208 bytes  audio
+  ```
+
+  The tag needs roughly 150 bytes. A 32 kbps LSF frame at 22050 Hz is 104
+  bytes — too small — so the encoder raises the header frame to 56 kbps to fit
+  it. At 64 kbps the frame is already 208 bytes, so nothing is raised and the
+  discrepancy never appears. Frame bodies are uniformly 104/105 bytes, which is
+  exactly 32 kbps CBR; the audio is what it claims to be.
+
+  > **Two wrong theories were entertained before the frames were read**, both
+  > plausible and both dead: that Helix indexed the MPEG-1 bitrate table with an
+  > MPEG-2 index (predicts 56 for 32k — correct — but 112 for 64k, which does
+  > not happen), and that the build was emitting VBR. `mp3tabs.c` carries the
+  > right table, and the frame sizes are uniform. **Reading four bytes of header
+  > settled in one step what two hours of inference could not**, and the header
+  > has to be found *after* the ID3v2 tag or the scan lands on a false sync —
+  > which is what produced the third wrong answer.
+
+  Worth fixing only cosmetically, if ever: report from a later frame, or derive
+  the rate from size and duration. The log is not lying; it is answering a
+  narrower question than the reader assumes.
+
+- **#81 The pack tree has nowhere to say "this is source, not delivery".**
+  Found 21 Aug, immediately after #80, while deciding where the full-length
+  original of a trimmed bed should live. Verified against `build-audio.ps1`.
+
+  Tonight `preamble-full` had to be **moved out of the pack entirely** — to
+  `raw/projects/music/birthday-preamble-full.mp3` — to stop it shipping. That
+  works and it is wrong: the file is the origin of `themes/birthday/preamble.mp3`
+  (correlation **0.980**), and nothing at either location now records that.
+  Exile is not the same as provenance.
+
+  **The build is already a whitelist, so the fix is a convention, not code.**
+  `build-audio.ps1` iterates `$MAP` rows and reads only the folders they name;
+  it never walks the pack looking for content. A folder no row matches is
+  invisible today.
+
+  ```
+  walt-imagineering/_source/     safe - no From row matches
+  themes/birthday/_source/       safe - PickSources is -File, NOT -Recurse
+  themes/_source/                SHIPS - see below
+  ```
+
+  **`themes/_source/` is a live footgun and it is the obvious place to reach
+  for.** `ExpandRow` turns *every* directory under `themes/` into a map row —
+  `Get-ChildItem $base -Directory` with no filter — so it would be built as a
+  set, given a `pak/#/set/@` destination, and looked up in `$SETNUM`, which
+  knows only `trip = 1` and `birthday = 2`.
+
+  **Fix:** adopt `_source/` in the **leaf** folder, beside the clip it is the
+  origin of. Then make the safety declared rather than incidental, because today
+  it rests on two undocumented implementation details — the whitelist, and
+  `PickSources` happening not to recurse. Add `-Recurse` some day for an
+  unrelated reason and every `_source/` silently starts shipping:
+
+  ```powershell
+  Get-ChildItem $base -Directory | Where-Object { $_.Name -notlike '_*' } | ForEach-Object {
+  ```
+
+  plus a line in the header block next to `SOURCE / PUBLISHED / DEPLOYED`, which
+  is where somebody looks.
+
+  **Then narrow `raw/`.** It is 52 MB against `data/`'s 14 MB, it is in git (so
+  its job as a safety snapshot is already done, with history), and
+  `raw/default/cd/names/` is **byte-identical** to
+  `data/packs/walt-imagineering/names/` — all 26 files — and `raw/` is the
+  *newer* copy (Aug 15 against Aug 12), so it was snapshotted from the pack
+  rather than feeding it.
+
+  > **This duplication has already cost something.** On 21 Aug it contributed to
+  > handing over `Morning_of_the_Ascent.mp3` as "the original behind set/2's
+  > day-of bed". It is not the original of anything. Two trees presenting copies
+  > with equal authority is what made that plausible.
+
+  The rule that makes each file decidable:
+
+  > **`_source/` holds the origin of a specific delivered clip. `raw/` holds
+  > material that is not the origin of anything yet.**
+
+  | File | Belongs | Evidence |
+  |---|---|---|
+  | `birthday-preamble-full.mp3` | `themes/birthday/_source/` | origin of `preamble.mp3`, 0.980 |
+  | `First_Light_Departure.mp3` | `themes/trip/_source/` | origin of trip `preamble`, 0.989 |
+  | `Morning_of_the_Ascent.mp3` | stays in `raw/` | matches no shipped clip, at any offset |
+  | `source.aup3`, `sampled-originals/` | stays in `raw/` | genuine raw material |
+  | `raw/default/cd/names/`, `raw/default/cd/sets/` | delete | identical mirrors; git holds the history |
+
+  Deleting those mirrors removes 26 name clips and every set copy, so it wants
+  saying out loud rather than inferring — but it is the step that closes the
+  trap rather than merely labelling it.
+
+- **#80 On the day itself, the countdown cannot choose its grammatical person.**
+  Found 21 Aug on hardware, by tapping an unowned band at a birthday that was
+  HAPPENING NOW. Verified against `countdown.c` and the recorded banks.
+
+  On day 0 and day 1 the sentence is a single clip and nothing can adjust it:
+
+  ```c
+  if (days == 0) {
+      anim = ANIM_FIREWORKS;
+      if (!put_random(paths, &n, max, "today")) return 0;
+      full_line = true;
+  }
+  ```
+
+  `today`/`tomorrow` are *complete announcements* and deliberately take no
+  closer — the rule that stopped "Today to go!". The only thing that varies by
+  person is the vocative at `countdown.c:628`, under `if (second)`. After that
+  the recorded sentence plays as-is.
+
+  **So whatever person is baked into the clip is what everyone hears.** The trip
+  set is safe because its lines are genuinely neutral — *"Today's the day! We're
+  going to Disney!"* is right for anybody (`audio-script.md:373`). A birthday is
+  not: set/2's `today-1/2` are second person, so on the morning of Joe's
+  birthday **Sam taps her band and hears "today's the day, it's *your*
+  birthday"**. Wrong person, on the one day that matters most, in someone else's
+  house — and it is the feature v2 exists for.
+
+  **The ladder to mirror is already in this file**, documented for the counted
+  case at `countdown.c:754`:
+
+  ```
+  2nd  <count> [tail-you]                    one breath, preferred
+  2nd  <count> [until] [your] [tail-poss]    constructed fallback
+  3rd  <count> [until] [joe-poss] [tail-poss]
+  ```
+
+  Applied to day 0/1, every rung falling through to `[today]` — so **a set that
+  records nothing new behaves exactly as it does now**, the same property the
+  `during` to `today` fallback already relies on:
+
+  | Case | Chain |
+  |---|---|
+  | 2nd, celebrant taps | `[today-you]` |
+  | 2nd, constructed | `[today-open] [your] [tail-poss]` |
+  | 3rd, named owner | `[today-open] [owners-poss] [tail-poss]` |
+  | no owner | `[today-open] [somebody-poss] [tail-poss]` |
+  | last resort | `[today]` |
+
+  Use `put_owners_poss()` (`countdown.c:504`) for the third-person name, not a
+  single clip: it already handles the group name and the conjoined *"Joe and
+  Sam's"*, where English inflects only the last name. The connectors exist
+  and are shared — `sys/num/until-{1,2}`, `sys/num/your-{1,2}`, `sys/num/and` —
+  and `variant_of()` rejects non-digit suffixes, so `today-you` and `today-open`
+  are clean families that cannot be mistaken for takes of `today`.
+
+  **`somebody-poss` earns more than the no-owner case.** If an occasion *has* an
+  owner but that person has no recorded name, `put_name()` fails and the whole
+  personal closer collapses — and that is the default for anyone added through
+  the web page. It was true of `ben` on 21 Aug: *"Ben has no recorded names."*
+  With the fallback, a freshly added person yields *"today's the day, it's
+  somebody's birthday"* instead of nothing. It belongs in `names/` — same
+  lookup, same voice, two clips like every real person. **Reserve `somebody` as
+  a person id** so nobody can shadow it.
+
+  > **The anonymous vocative is not reachable.** The vocative fires only under
+  > `if (second)`, and `second` is `tapper_is_owner()`, which cannot be true when
+  > there is no owner. Record it for symmetry if convenient, but nothing calls
+  > it — and an unreachable clip that ships is exactly #79.
+
+  **To record:** `today-open`, `tomorrow-open` (*"Today's the day — it's…"*) and
+  `somebody-poss`. Re-file set/2's `today-{1,2}` / `tomorrow-{1,2}` as `-you`
+  variants; they are already the second-person sentences. The trip set needs
+  nothing.
+
+- **#79 The birthday set ships its music beds untrimmed, and one of them is dead.**
+  Found 21 Aug while asking why the pack was 4.2 MB. Verified against the source
+  material, the manifests and `countdown.c`.
+
+  ```
+  set/1/preamble.mp3         3.9 s      set/2/preamble.mp3        5.0 s
+  set/1/preamble-dayof.mp3   4.4 s      set/2/preamble-dayof.mp3 28.8 s
+                                        set/2/preamble-full.mp3  30.8 s
+  ```
+
+  **`set/2/preamble-dayof` is not a music bed.** Its last ten seconds are a sung
+  line — *"Happy birthday to you, hurray!"* — a custom Gemini-generated vocal.
+  The 28.8 s file is roughly eighteen seconds of instrumental lead-in with the
+  song at the end, which is why trimming it was never a pure size question.
+  Spectrally the tail is distinct from the opening (less low end, more 1–3 kHz,
+  where a voice lives) and matches the shipped short cut to three decimals.
+
+  `set/2/preamble.mp3` **is** the first five seconds of `set/2/preamble-full.mp3`
+  (correlation 0.980), and `set/1/preamble.mp3` **is** the head of
+  `First_Light_Departure.mp3` (0.989). Both trims were made and published beside
+  their sources.
+
+  > **Correction, 21 Aug — this entry originally named the wrong sources, and
+  > acting on it wasted real time.** It claimed both birthday beds were trims of
+  > the two tracks in `raw/projects/music/`, and that `dayof.wav` was an
+  > "intended trim" sitting beside them. Measured by lag-tolerant correlation,
+  > sample-aligned (the method verifies at 0.999 on a known re-encode):
+  >
+  > | Claim | Result |
+  > |---|---|
+  > | `preamble-full` is `First_Light_Departure` | **0.022 — no** |
+  > | `preamble-dayof` is `Morning_of_the_Ascent` | **−0.021 — no** |
+  > | `dayof.wav` is a trim of either track | **no match at any offset**, best 0.195 |
+  >
+  > `preamble-full` and `First_Light_Departure` are **30.772 s each and 744,608
+  > vs 744,610 bytes** — two apart — and share no audio. That near-collision is
+  > what made the wrong answer credible; it is the signature of one generator
+  > asked twice for the same length. **Neither track in `raw/projects/music/` is
+  > the source of any birthday bed.** `Morning_of_the_Ascent.mp3` is the source
+  > of nothing that ships.
+  >
+  > `dayof.wav` was also never a mastered "intended trim" — it was a working cut,
+  > per the person who made it. Treating it as a reference to reverse-engineer
+  > produced three candidate trims of the wrong track before anyone checked.
+
+  **`preamble-full` cannot be played by any code path.** `countdown.c:610-613`
+  knows exactly two ids, `preamble` and `preamble-dayof`; `audio.c:597` rejects a
+  non-numeric variant suffix, so `-full` cannot even join the `preamble` pool.
+  Repo-wide there are zero references. Yet `sets/1-2.json` lists it, so every
+  device downloads and stores **246,848 bytes it will never play** — the gift
+  included.
+
+  **The real cost is not the bytes.** On the day before and the day of any
+  birthday, `preamble-dayof` fires — so the reader plays **28.8 seconds of
+  music** before it says anything, then the name and the line. A ~37-second
+  announcement, against the 4.4 s the trip set proves was intended.
+
+  **Not a ship blocker, and that is worth stating precisely:** the gift is on
+  1.5.0, which has no person records and no stored occasions, so nothing
+  generates a birthday there yet. This bites the first birthday after v2 lands —
+  which is the feature v2 exists for. It is fully fixable over the air
+  afterwards.
+
+  **Fix:** delete `preamble-full` (a `remove` list entry, zero risk — nothing can
+  reference it), and trim `set/2/preamble-dayof` to 4.40 s. Frees 442,244 bytes,
+  10.5% of the tree, and costs no quality argument at all. Requires regenerating
+  `pack.json`, `sets/1-1.json` and `sets/1-2.json`, which carry per-file `sha256`
+  and `bytes`.
+
+  **Separately, and bigger: speech is encoded at 64 kbps and does not use it.**
+  Measured 99% spectral rolloff is unchanged from 64k to 32k on every clip
+  sampled (2584 Hz stays 2584; 1852 stays 1852) — this material carries almost
+  no energy above ~2.6 kHz, so the bitrate is paying for bandwidth that is not
+  there. Re-encoding the 151 speech files at 32k saves **1,544,767 bytes (49.5%
+  of the speech, 36.8% of the tree)**. Median SNR against the current master is
+  23.2 dB. **Hold the five music preambles at 64k** — they are the four worst
+  performers at 32k (15.4-19.6 dB), because music is what degrades.
+
+  > **The one thing nobody has checked, and it cannot be checked from a
+  > spreadsheet:** whether 32k is *audible* through the reader’s small mono
+  > speaker. 23 dB SNR is very likely inaudible there and that sentence is
+  > inference, not measurement. One human A/B on real hardware before it ships.
+  > 40 kbps is the fallback: 32.9% saved and ~2 dB better.
+  >
+  > **The SNR figures were cross-validated by accident, and it is worth keeping.**
+  > Two independent time-alignment implementations - brute-force correlation over
+  > the full signal, and FFT cross-correlation with a bounded lag window - were
+  > run over all 151 speech files and agreed to two decimal places on every
+  > statistic (15.43 / 20.49 / 23.17 / 25.69 / 27.92 dB), with identical worst-six
+  > and best-three lists. Alignment was the one step in this measurement with a
+  > known history of being wrong; it is now the one step that has been checked
+  > twice by different means.
+
+  Trim only: 4.20 —> 3.75 MB. Trim + speech at 32k: 4.20 —> **2.50 MB**.
+
+  **Licensing, surfaced not resolved:** `MagicMaker/docs/audio-roadmap.md` records
+  the preamble music beds as Gemini paid-account output whose provenance is *"not
+  documented anywhere in the repo"*, and `audio-script.md` calls that worth
+  settling separately if the project is ever redistributed. Not blocking —
+  nothing is being redistributed — but it belongs with the `origin` publish gate.
+
+  ### RESOLVED on the bench, 21 Aug — not yet published
+
+  Fixed and verified end to end on hardware with a working reader and a real
+  speaker, which no unit had managed before (magic2 has neither).
+
+  - **The day-of bed is now 10.698 s**, cut by hand from the master to keep the
+    sung line and drop the instrumental lead-in. Verified as a clean tail
+    excerpt: offset 18.1411 s, running to 28.8392 s, which is the master's exact
+    end to four decimals. **The announcement went 33.9 s → 15.8 s.**
+  - **`preamble-full` is out of the pack.** Kept as an asset at
+    `raw/projects/music/birthday-preamble-full.mp3` — it is genuinely its own
+    track, not a duplicate of anything — and removed from published and deployed
+    trees. See **#81**: exile is not provenance, and it belongs in a `_source/`
+    folder beside the clip it is the origin of.
+  - **The whole tree is at 32k**, after the listening test this entry demanded.
+    Published tree **4.20 MB → 2,414 KB**; storage partition 53% → 27% used.
+
+  **The A/B that settled 32k, run on the real cube with the case closed.** The
+  sung clip measured **15.44 dB at 32k against 23.43 dB at 64k** — and 15.44 is
+  the worst case in the entire tree, exactly as this entry predicted. Back to
+  back in a quiet room the 64k was identifiably "a little cleaner". Under
+  ordinary household noise, on the harder orchestral material (`be-our-guest`,
+  17.46 vs 27.50 dB), the difference was **undetectable**. Since a birthday
+  plays once, with no reference to compare against, the deployed condition is
+  strictly easier than either test. Called for 32k.
+
+  > **Still owed: the retirement.** A changed file at the same path reaches
+  > devices on its own — `assets.c` compares sha256 and re-downloads — but a
+  > file merely dropped from the manifest does **not**. `preamble-full` needs an
+  > explicit `-Remove pak/1/set/2/preamble-full.mp3` at publish time or it sits
+  > on the gift forever. Keep it listed until every device has synced once.
+  >
+  > **And the publish is blocked on a real question, not on effort.**
+  > `make-pack.ps1` refuses a retiring pack at `RequiresFw 1.3.0`, correctly:
+  > the gift is on 1.5.0. Raising the floor to 1.6.0 makes the gift defer the
+  > *whole* pack, leaving it to pull 2.4 MB over the air in someone else's house
+  > — the exact failure the staging plan exists to prevent. The answer is two
+  > publishes: an **additive** one now at 1.3.0 carrying the content (replacing
+  > a file at the same path retires nothing, so this stays honest), and the
+  > `-Remove` later, once the gift is on v2 and can be told to let go.
+
+- **#78 Make a breaking upgrade something the device refuses to get wrong.**
+  Full design in **`docs/upgrade-staging.md`**; this is the tracking entry.
+
+  Two events produced it. The audio floor moved in v2 and *every* old-layout
+  fallback was deleted, so a 1.5.0 device taking a 1.6.x app without the new tree
+  already on flash has no floor at all — silent, in someone else's house, with
+  no serial port. And the web page moved out of the firmware image into the OTA
+  manifest's `assets` block, so a release cut without `-Assets www/index.html`
+  ships v2 firmware behind the v1 page.
+
+  **Both are one shape:** the app and the data it needs are updated by two
+  independent mechanisms, and the dependency can be expressed in only one
+  direction. A pack says *"I need firmware >= X"* (`requires_fw`) and the device
+  defers. Firmware cannot say *"I need this data before you run me."*
+
+  So the safety rule became prose — *"do not swap firmware until a sync reports
+  `0 failed`"* — and a rule a human has to remember is a rule that gets
+  forgotten once.
+
+  **The mechanism already exists and is pointed at half the data.** `ota.c`
+  already prints *"assets incomplete — deferring firmware"*: the image will not
+  land until its own manifest's assets are in place. What has no equivalent is the
+  third category v1—>v2 invented — audio the new app cannot run without,
+  delivered down the pack channel, which by design does not gate (correctly: a
+  pack is the household's own audio and must not block a security fix).
+
+  **Six parts. REVISED 21 Aug after an adversarial review** — verdict *"diagnosis
+  right, not buildable as written"*. The diagnosis above stands unchanged; four of
+  the parts below did not, and the corrections are kept in place in
+  `upgrade-staging.md` rather than folded in.
+
+  1. **A readiness signal — and it is NOT a witness path.** Derived, never
+     stored, still right; the witnesses were not. The proposed layout-2 witness
+     `sys/cue/chime.*` sits in the migration pack's **top-level** manifest by
+     deliberate design, so it is present in exactly the half-finished-sync case it
+     had to catch — and on any v2 device it ships inside the flashed image, so it
+     is a constant rather than a probe. Readiness is now the **`_pack` receipt**
+     (`assets.c:757`, written only on a clean run, includes and all), with the pack
+     declaring `"layout": 2`. Only the *old* tree is a `stat()`, and both witnesses
+     are files, not bare directories. Demonstrated on magic2: floor applied,
+     sub-pack failed, witness present, receipt correctly withheld.
+  2. **`requires_layout` in the firmware manifest.** Mirror of `requires_fw`:
+     defers, never fails, absent means no constraint. **But it cannot gate v1→v2** —
+     the check has to run in the app deciding whether to accept an image, and that
+     app is 1.5.0, published and on the gift. It protects v2→v3 onward. For the
+     migration actually in front of us the rule stays prose, and part 5 is the
+     mitigation.
+  3. **An app must read the layout it replaces, for one cycle.** Unchanged. The
+     policy item, and the record layer has had this discipline all along while the
+     *tree* has never had it.
+  4. **Data migrations run after `ota_mark_valid()` — and this fixes something
+     LIVE, not something future.** The design claimed no upgrade rewrites data
+     today. False: `main.c:616` `store_init()` → `store.c:365` `migrate_one()`
+     rewrites v1's hex-keyed card records as `c<num>` and then `nvs_erase_key`s the
+     originals (`store.c:318-319`), 75 lines before the confirmation at
+     `main.c:691`. v1 keys cards on 8 hex chars and nowhere else
+     (`MagicMaker/.../store.c:106-114`), **so a v2 image that panics in that window
+     rolls back to a v1 app with zero enrolled cards** — ten bands, on the
+     gift. `tlm_init()` (`:617`) and `taplog_init()` (`:644`) also write first.
+     Splitting `store_init()` into an index pass and a post-confirmation migrate
+     pass is the only item here that is a change to shipping code, and it wants to
+     be in the v2 release that reaches the gift.
+  5. **Visibility, under the telemetry umbrella** (Ben's call, 20 Aug): `layouts`
+     as a bitmask and the applied `pack` version, plus a `help` reason. **Promoted
+     to first, not last.** Since part 2 cannot reach v1→v2, observation *is* the
+     mitigation for the gift: the same question — *did the pre-load finish, and is
+     that unit ready for what I am about to publish?* — answered from here rather
+     than over a cable, before the image goes out.
+  6. **`my/` and rollback safety — NEW, and it carried a real hazard.** **v1 has
+     no `is_protected()` at all**; its remove loop checks only `path_ok()`. So a
+     `remove` naming `my/name/*` is refused by v2 and **honoured** by any device
+     still on 1.5.0 or rolled back to it — irreplaceable recordings, deleted over
+     the air. And the documented step 4 (retire `Program/` and `cd/`) leaves a
+     rolled-back v1 with no prompts and no help pool at all: mute, unrecoverable.
+     Three places in this tree claimed a `Program/` guard in `assets.c` that **does
+     not exist**; all three are corrected. It should not exist — it would make step
+     4 unexpressible — because what makes retirement safe is *timing*, which
+     `requires_fw` already expresses.
+
+     **Fixed and exercised:** `tools/make-pack.ps1` now refuses `-Remove` under
+     `my/` or `sys/`, and refuses a `Program/`/`cd/` retirement below the v2 floor,
+     warning loudly when it is allowed. The firmware that needs guarding is
+     published and cannot change, so the tool is the only place the rule reaches
+     every device at once. Six cases exercised; a no-`-Remove` build still
+     reproduces the published pack version `9f2031d055c1` exactly.
+
+     **Still open:** `is_protected()` is consulted on the remove path and in
+     `audit`, and **nowhere on the write path** — so a manifest listing
+     `my/name/joe.mp3` in `files[]` overwrites a household recording today. That is
+     #74's own correction, and it is not closed.
+
+  **Adoption has no chicken-and-egg** — the probe reads today's device unchanged,
+  `requires_layout` is opt-in per release, and shipping the probe plus the
+  telemetry fields *first* makes readiness visible before it is enforced. **With
+  one honest exception:** none of that reaches the v1→v2 upgrade itself, for the
+  reason in part 2.
+
+- **#77 Preview audio in the browser, not in the other room.** Every Play and
+  Preview control on the config page queues the sound **on the device**:
+  `/api/band/play` and `/api/countdown/replay` both hand a moment to the reader
+  and return. The page has no browser-side audio at all — no `<audio>`, no
+  `new Audio()`, no `AudioContext` — and there is no HTTP route that serves
+  audio bytes in the first place. The whole surface is the page, two images,
+  `/save`, `/forget`, `/factory` and the JSON API.
+
+  **The case that names the problem** (Ben, 20 Aug): a parent configuring the
+  reader from their phone, in their bedroom, while the MagicMaker sits in the
+  kids' room. Today every preview rings the device they are deliberately not
+  standing next to — repeatedly, at bedtime. The feature is not "nice to have
+  audio in the page"; it is that **the only way to hear what you are editing is
+  to be in the room with it**, and configuring is exactly when you are not.
+
+  It bites a second way, on the bench: with no speaker attached to magic2 every
+  Play button is a no-op that cannot be verified. You are configuring audio
+  blind, and nothing on screen says so.
+
+  **Two pieces.** A route that serves a clip's bytes, and an `<audio>` element to
+  play them. The clips are already MP3 (22050 Hz mono, 64 kbps), which every
+  browser decodes natively, so no transcoding and no new format.
+
+  **Preview the SENTENCE, not a file.** The device already composes the phrase —
+  `countdown_build()` returns the ordered clip list, which is how
+  `countdown <days> <span>` prints it on the console. Handing the page that list
+  and playing it back to back previews the real assembled line, including the
+  name and the possessive. A single-file preview would be a worse feature and
+  about the same work.
+
+  **The one thing that must not be got wrong: resolve by ID, never by path.** A
+  route that takes a caller-supplied path is a route that reads any file on the
+  device — Wi-Fi credentials included. It has to go through the same resolver
+  every tap uses, and take a clip id or an occasion slot, so the set of things it
+  can return is the set of things the device would already have played out loud.
+  Same shape as the argument at #74 above: the narrow, stated exception in the
+  one place a network-supplied path could do real damage.
+
+  **Measure the heap before believing this is free.** Serving a file while the
+  audio task may also be reading LittleFS is a contention question, and this
+  device has been seen at **3,452 bytes** free during an OTA. The page already
+  streams 73 KB, so the mechanism exists; what is unmeasured is doing it
+  concurrently with playback.
+
+  Adjacent to **E4 `/api/fs`** in the completion plan, and deliberately narrower:
+  E4 is general file access for seeds and diagnostics, this is a read-only,
+  id-resolved preview. If E4 lands first this becomes a thin layer on it — but
+  it must not become "E4 with a different query string", because E4's blast
+  radius is the whole filesystem and this one's is the clip bank.
+
+  **Not pressing** (Ben, 20 Aug): recorded rather than built. Nothing on the
+  critical path needs it, and the gift ships with somebody standing next to it.
+
+- **#76 Tell the household which names the voice cannot say.** A person can be
+  added at any time — Joe's parents, Sam's side, a new grandchild — and the
+  device will happily count down to their birthday while being unable to say
+  whose it is. Today nothing surfaces that: the sentence quietly degrades to the
+  neutral line (correct, by the capability rule) and nobody learns that a
+  recording would fix it.
+
+  **The obvious version of this is illegal, and that is the interesting part.**
+  Reporting the missing names by telemetry would carry a name somebody typed
+  across the boundary — and `telemetry.h` forbids exactly that: *"person ids,
+  card labels, occasion labels somebody typed — never."* A name already in the
+  catalogue is a Catalogue id and may travel; a name that is missing is, by
+  definition, not in the catalogue. The feature wants to send the one class of
+  thing the plane rule exists to stop.
+
+  **So split it by who carries it:**
+
+  | | carries | plane | legal |
+  |---|---|---|---|
+  | **Telemetry** | a *count* — "3 owners have no recorded name" | Device | yes, by construction |
+  | **The device's own page** | *which* names are missing | Household | never leaves |
+  | **The household** | tells whoever records | — | consent, not collection |
+
+  The count is enough to prompt the question; the answer is a conversation.
+  That is also the honest shape — "somebody should record some names" is a
+  useful signal, and *whose* names is the household's to give.
+
+  Note the distinction #73 already draws: **greeting** is addressing somebody
+  on a tap of their own card; **mention** is saying whose an occasion is, in
+  someone else's line. A relative with no card is never greeted, so a mention
+  is the *only* sentence their name exists for — which makes a missing mention
+  name the more valuable of the two to know about, not the lesser.
+
+- **#75 The export has to be able to carry `mine/`.** Everything else on a
+  device is replaceable: settings can be re-typed, a pack re-synced, a sampled
+  cue re-downloaded. The personal layer (#73) cannot. A recording of somebody's
+  grandmother saying a name exists there and nowhere else, and today's export is
+  JSON — it would restore a device perfectly and silently lose the only
+  irreplaceable thing on it.
+
+  **Two exports, not one.** They have different sizes and different rhythms:
+
+  | | carries | size | when |
+  |---|---|---|---|
+  | **Settings** | cards, people, occasions, preferences | a few KB | often, casually |
+  | **Everything** | the above **+ `mine/`** | up to megabytes | before an update, rarely |
+
+  Collapsing them into one would make the frequent case slow and the rare case
+  easy to skip. The page should offer both, with the size of the second stated —
+  a download whose size is a surprise is a download people cancel.
+
+  **Format: a store-only ZIP.** No compression library (audio is already
+  compressed, so deflate buys nothing), CRC32 is twenty lines, and it streams —
+  which matters, because the device cannot hold megabytes in RAM to build a
+  file. Every desktop opens it without tooling, which tar on Windows still
+  cannot quite claim.
+
+  **Restore is the harder half, and it is #74's mechanism pointed inwards.**
+  Writing files back is the same multipart-and-filesystem-write work as
+  uploading them; build one and the other is nearly free. Worth doing together
+  rather than shipping an export nobody can restore.
+
+  > The failure this prevents is quiet and total: an owner exports settings
+  > before a firmware update, restores afterwards, and everything looks right —
+  > every card enrolled, every occasion intact — while the reader has stopped
+  > saying their child's name and nobody can say when it stopped.
+
+- **#74 Getting personal recordings onto a device.** Publishing is solved and
+  irrelevant here — these must reach one household and no one else. Three
+  routes, in the order they become worth building:
+
+  1. **A private pack, which already works.** Each device has its own
+     `assets_url`; an unlisted manifest on the owner's own host is the existing
+     private channel, and the reason the pack layer exists at all (SHIPPING:
+     the firmware manifest is public, so a personal bank cannot live in it).
+     Costs nothing new — it needs documenting, not building.
+  2. **Upload from the page.** The obvious path for one device and the one an
+     owner will expect. `portal.c` already locks uploads in LAN mode with an
+     unlock by button press (#25), so the shape exists; what is missing is
+     multipart handling and a LittleFS write. Bounded, and it removes hosting
+     from the story entirely — nothing leaves the house.
+  3. **Push from the workbench.** `magicmaker-audio-tools` already holds the
+     files, already trims and levels them, and is already on the same network.
+     Given (2)'s endpoint it is a button there, not a feature.
+
+  Whichever lands, the files go to the personal layer (#73), so they outrank
+  every theme and no pack update touches them.
+
+- **#72 Occasions can belong to someone.** A birthday belongs to a person; the
+  trip belongs to the household; Christmas belongs to nobody. An optional
+  `owner` on `occasion_t` — which appends safely, as `icon` already proved.
+
+  **Owner does not gate who hears it.** Everyone should hear that Joe's
+  birthday is in three days; that is most of the fun. What it changes is
+  grammatical person: the tapper who *is* the owner hears "Joe! Three days
+  until your birthday", and everyone else hears "Three days until Joe's
+  birthday".
+
+  The cost is recordings rather than code, so it stages:
+
+  - **Now** — owner in the data, used only for second-person emphasis. Tapper
+    matches owner → vocative plus the lines that already exist. Tapper doesn't
+    match → today's neutral lines, unchanged. **Zero extra recordings.**
+  - **Later** — a possessive clip per person (`names/joe-poss`) and one extra
+    tail family per set. Two clips per person, two per set, nothing per
+    person *per* set. See [personalization.md](personalization.md).
+
+  **Which occasion speaks is decided, and needs no new tuning:** an occasion is
+  eligible for a tapper if the device can actually *phrase* it for them, and
+  today's nearest-wins loop then runs unchanged over what survives. One extra
+  `continue` in `occ_active()`; no priority number, no bonus to balance. An
+  unowned occasion is eligible for everyone; an owned one is eligible for its
+  owner (second person needs only the vocative) and for everyone else only once
+  a third-person closer exists.
+
+  Capability decides rather than configuration — the same principle as the
+  counting ladder — so it is self-correcting: the day a possessive and a
+  third-person tail are recorded, Joe's birthday becomes visible to the whole
+  house with no setting to flip.
+
+  **Interim gap, and its one-clip fix.** Until any third-person clip exists,
+  Sam taps during Joe's birthday week and hears the trip, or nothing
+  occasion-shaped at all — losing the shared anticipation that is arguably the
+  best part of the device. `tail-anyone` ("…until the big day!") names
+  nobody, costs one clip per set, and closes the gap while the possessives wait.
 
 - **#69 Import should ask, not guess.** `/api/import` (`portal.c:869`) resolves
   each band's sound id and, when it doesn't resolve, **stores empty — which
@@ -1399,3 +2478,259 @@ Card artwork (#45), pushed schedules (#47), slot 0 becoming a real record
 - **#6 / #22 Filesystem-discovered sounds**, **#32 three mDNS names**,
   **#27 no-repeat countdown**, **#13 fade-out**, **#8 gapless MP3**,
   **#28 (resolved) audio ripple was Wi-Fi TX on a weak supply — use a real PSU**
+
+- **#70 The countdown grammar is English, structurally** — v3, but worth
+  recording before anyone builds on the assumption.
+
+  A countdown is assembled by concatenation: `lead` + count + `tail`, and
+  `w2` + `and` + `d3` for a compound. That order is a property of **English**,
+  not of counting, and it is currently baked into `put_count()` and
+  `countdown_due()` — i.e. into the firmware, where a translator cannot reach
+  it.
+
+  The saving grace is already in the design: **every clip is a whole phrase**,
+  so most grammar lives in the recording rather than the code. `d3` is "three
+  days" — the plural, the noun, the agreement, all pre-composed by whoever
+  spoke it. A German set records German phrases and needs no code change for
+  any of that.
+
+  What genuinely breaks is **order and joining**:
+
+  - a language that puts the unit before the number, or the framing after
+  - languages where a trailing "to go" has no grammatical place
+  - compound counting, where "and" is positioned differently or absent
+  - counts that change form by case or gender, which no fixed clip list covers
+
+  The shape of the fix, when it matters: **the phrase template belongs to the
+  set, not the firmware.** Something like
+  `"phrase": ["lead", "count", "tail"]` in `set.json`, with the compound form
+  declared alongside. The firmware then fills slots in a declared order rather
+  than an assumed one — which is the same move as #61's calendar: take the
+  thing that varies by author out of the code and put it in the document.
+
+  Not v2. Recording it because "just concatenate lead, count, tail" is easy to
+  harden into an assumption, and the cost of unpicking it grows with every
+  place that assumes it.
+
+  **It is not only a translation problem** — which is worth adding, because it
+  arrives from a second direction and that makes the case twice. A character
+  might want a different order in English for its own voice: "Joe, did you know
+  Bob graduates in two years?" reorders the same pieces, and it also changes
+  which FORM of a name is needed — Bob as a subject rather than "Bob's" as a
+  possessive. So the template has to name the form it wants at each slot, not
+  only the order of the slots. A set that declares `["vocative", "framing",
+  "subject", "verb", "count"]` needs a plain "Bob", where today's closer needs
+  "Bob's", and nothing in the current model can express the difference.
+
+  Which also settles where the capability check goes: a template is usable when
+  every slot it names resolves, so "say less rather than saying it wrongly"
+  becomes "fall back to a simpler template", and the ladder is between templates
+  instead of inside one hard-coded sentence.
+
+- **#88 A reader that cannot get online cannot be given files — only firmware.**
+  Design not started. Options, trade-offs and the questions to settle are
+  written up in `docs/offline-asset-delivery.md`; this is the pointer, not the
+  content.
+
+  The short version: `/update` replaces the **app partition only**. The page,
+  the prompts and the packs live in the LittleFS `storage` partition, and the
+  only way to change anything there is the asset manifest — fetched over the
+  network. So the one state in which a device most needs new files is the one
+  state in which it cannot receive them.
+
+  Found the hard way building the 1.5.1 diagnostic image for the gift: it could
+  not be given a page, so the whole Wi-Fi report section — markup, styling,
+  behaviour — had to be compiled into a C string and injected into a `{{WIFI}}`
+  placeholder its existing page already happened to have. That works, and it is
+  the right call for that build, but it is a workaround for a missing
+  capability and it will be a workaround every time.
+
+  First instinct was a zip bundle. Probably wrong: IDF 5.5.2 ships no inflate
+  (no zlib, no miniz, none in the S3 ROM), the payload is mp3 that will not
+  compress, and zip's central directory sits at the END of the file, which
+  fights the streaming upload we already have. Uncompressed tar, or a single-
+  file endpoint, do the same job for a fraction of it. See the doc.
+
+  Carries a second problem worth deciding separately: the page and the firmware
+  that fills it are versioned and delivered independently but coupled by the
+  `{{TOKEN}}` contract, and **nothing checks they agree**. Both halves of that
+  have now failed in the field — a token the page lacked, and a page too large
+  for the firmware to read — and the device said nothing either time.
+
+- **#89 A set cannot say something once, or say the next thing. Story mode.** V3.
+  Raised 4 Sep 2026 while naming the parts of `script.json`, and split out
+  because it turned out to be a second meaning of a word already in use.
+
+  Two shapes, both wanted, both the same mechanism:
+
+  - **A sequence that advances.** Tap and get step one; tap tomorrow and get
+    step two. The twelve days of Christmas is exactly this shape, and so is a
+    joke that builds across a week rather than landing in one tap.
+  - **A line that plays once.** An introduction the reader gives the first time
+    it is tapped and never again.
+
+  **The word matters, which is why this is written down before anything is
+  built.** `script.json` already has an ordered list — the alternatives without
+  a `w`, tried in order until one resolves. That list is a **fallback chain**:
+  *the whole-recorded line, else the construction, else the neutral one*
+  (`countdown.c`, `day_rule_emit`). Its order encodes **preference among things
+  that are all valid**, and it is resolved entirely **within one tap**.
+
+  Story order is a different question — **which step is next, across taps** —
+  and collapsing the two loses the fallback. Put the birthday day-of ladder
+  under story semantics and tap one gets the construction, tap two the neutral
+  line, tap three starts over: a set that says its flattest line a third of the
+  time instead of only when a name clip is missing. And a validity check cannot
+  recover it, because nothing there is invalid.
+
+  > **So the authoring format must NOT spend the word `ordered` on its fallback
+  > list.** Call that one `fallback`, which is what it does, and keep `ordered`
+  > free for this. The same argument says story alternatives cannot simply run
+  > *before* the weighted pool in the existing structure: the mixed shape that
+  > already makes sense is `choose` plus a `fallback` holding `{ordinary}`, and
+  > running that first would make every such rule decline before the pool was
+  > ever drawn.
+
+  **The cost is state, not notation, and that is the whole of the design.** A
+  position — or for play-once, a consumed flag — has to live somewhere and
+  survive:
+
+  | | |
+  |---|---|
+  | across taps | RAM is enough |
+  | across a set change | tap Halloween then a birthday: does the story keep its place? |
+  | across a reboot | a story that restarts every power cycle is not a story, so this is NVS - keyed how, and reset by what? |
+
+  Then it meets rules that already exist. **One spoken thing per tap** (#36) and
+  the per-occasion *spoken today* gate both mean a tap can produce nothing —
+  and **whether a silent tap still advances the story has no obvious answer.**
+  That question is the reason this is an item rather than a notation change.
+
+  Bounded at 32 steps per rule by `CD_DAY_ALTS_RULE` and the `uint32_t` untried
+  mask. Twelve days fits; a year of advent does not, without a different
+  structure.
+
+- **#90 A theme with its own take never hears the pack's other twelve.** V3.
+  Split from #84 on 4 Sep 2026, when the tier shipped in its masking form.
+
+  `pak/<n>/common/` now answers when a theme has nothing to say for an id. It
+  does **not** mix: a `birthday` set with two `tail` takes beside a common bank
+  of thirteen plays only its own two, forever. `audio-rules.md` §9.3 proposes
+  unioning the two pools with the theme weighted roughly **3:1**, so the set
+  keeps its identity while the bank supplies variety.
+
+  Deliberately not built with #84, for three reasons worth keeping:
+
+  - **It changes nothing on the critical path.** Union and masking are the same
+    answer whenever the theme pool is empty, and that is every case #84 was
+    raised for.
+  - **It is a variety question, not a correctness one.** Nothing sounds *wrong*
+    today; some sets are just narrower than the recordings allow.
+  - **It carries the change §9.4 calls underestimated.** The no-repeat slots key
+    on a variant number alone, which works because one directory owns the pool.
+    Unioning means keying on (directory, variant), and `cd_rec_t.idx` packs two
+    variant numbers into an `int16_t` on a record written on every countdown.
+    Masking avoids that entirely.
+
+  It also needs the theme-neutrality question answered, which §9.3 leaves open:
+  `tail` is not safe to share across themes in one voice ("until we meet the
+  mouse" in a birthday countdown), while `until`, `your` and `and` are. The
+  preferred answer there is that the directory IS the declaration — anything in
+  `common/` is theme-neutral by definition, and a Disney tail filed there is an
+  author error the same way one in `sys/num` would be.
+
+- **#91 A name is masked or it is not; nobody gets to say which they would rather hear.** V3.
+  Ben's, 4 Sep 2026, raised against the gap that stopped the Caretaker's
+  `name/` bank shipping with #84.
+
+  Today `cd_name()`'s pack tier **masks**: `pack_has_names()` asks whether the
+  directory holds *any* file, so a pack that ships one name owns names and stops
+  borrowing. That is deliberate — the comment says a pack missing one "has a gap
+  to fix, not a neighbour to borrow from", and the reason is two speakers inside
+  one sentence.
+
+  The proposal is a **per-person setting with a global default**, choosing how
+  far down the ladder that person's name may go:
+
+  | preference | means |
+  |---|---|
+  | the character's own reading | tiers 2 and 4 — this voice, or nothing below |
+  | the best recording anywhere | tier 5 — cross voices to get the real name |
+  | the generic | stop at `somebody` rather than cross a voice at all |
+
+  It fits because the ladder already has those rungs; what is missing is anyone's
+  ability to choose between them. And it is genuinely per-person: one name may be
+  well recorded by one voice and badly by another, and whether you would rather
+  hear *"Robin"* in the wrong voice or *"somebody"* in the right one is a taste
+  question that does not generalise.
+
+  **It reverses a decision rather than filling a hole, and that is the thing to
+  hold on to.** Per-clip fallback for names is exactly what masking was built to
+  prevent. Building this means accepting mid-sentence voice changes as a
+  configurable outcome — fine, but it should be written down as a reversal so
+  nobody later reads it as a regression and "fixes" it back.
+
+  > **It does not fix the gap it came from.** `halloween-caretaker/names/` is
+  > missing `somebody` and `ben-poss`, and a preference cannot resolve a clip
+  > that does not exist. Two recordings unblock the `$MAP` row; this feature
+  > unblocks nothing.
+
+- **#92 The generic name lives inside a pack, and every other "always answers" tier is in the image.**
+  Found while answering #91. `sys/` holds `cue/`, `num/`, `prompt/` and
+  `next-pack` — **there is no `sys/name/`**. The generic `somebody` that the
+  personal closer falls back to is `pak/1/name/somebody-*.mp3`, which is
+  Walter's.
+
+  So the floor for names is a pack asset. Remove Walter, or let another pack
+  mask names, and the generic that exists to cover "nobody recorded this person"
+  goes with it — leaving the closer resolving to nothing, which is silence in
+  the middle of a sentence rather than a wrong voice.
+
+  Every other tier that must always answer is shipped in the LittleFS image for
+  exactly this reason (`countdown.c:22`, and the argument in #84 for why the
+  floor is a place and not a list). `somebody` and `somebody-poss` belong in
+  `sys/name/`, with the packs free to offer their own renditions above it.
+
+  Small: a `$MAP` row, two clips re-filed, and one tier added at the bottom of
+  `cd_name()`. Worth doing before #91, because #91's "prefer the generic" option
+  is only safe if the generic is somewhere it cannot be taken away.
+
+- **#93 A pack can deliver a sound and cannot deliver its animation.**
+  Raised 5 Sep 2026. Design in `docs/animation-cues.md`; this is the pointer.
+
+  **Measured, not asserted:** `disney-cues` ships **13 cues** and `sounds.c`'s
+  compiled-in `KNOWN[]` table covers **five**. The other eight — `pirates`,
+  `tikiroom`, `soarin`, `smallworld`, `tower-of-terror`, `country-bear`,
+  `carousel-progress`, `mrtom-morrow` — all play `ANIM_CELEBRATE`. Tower of
+  Terror and It's a Small World get the same show, and nobody chose that.
+
+  **This is the one axis where this page's own rule does not hold.** *"It must be
+  safe for content to arrive that the firmware has never seen"* is the test
+  applied to everything else here. Audio arrives fine; its animation cannot
+  arrive at all.
+
+  Three separable questions, and they are usually said in one breath:
+
+  | | cost |
+  |---|---|
+  | **binding** — how a cue or line names its animation | small: a lookup replacing a table |
+  | **precedence** — who wins when two sources disagree | small, but where the bugs live |
+  | **tuning** — colour, intensity, speed | large: seven hand-written routines each growing a parameter |
+
+  **Binding is cheap and fixes the number above. Tuning is not cheap and fixes
+  nothing that is currently wrong.** If one of the three gets built, build that.
+
+  The shape: an optional `pak/<n>/anim.json` decorating ids rather than declaring
+  them, so the filesystem stays the authority on which cues exist. Absent id =
+  today's behaviour; unknown animation name = ignored, never fatal.
+
+  > **One collision to settle first.** `anim_for_days()` says outright that *"the
+  > LED show is chosen by the DISTANCE, never by the words"* — the escalation as
+  > the date nears is deliberate and independent of which line was drawn. A
+  > line-level animation must therefore be an **opt-in override, not a default**,
+  > or every Halloween line pins its own show and thirteen-days-out looks
+  > identical to the day itself. `countdown why` has to say when an override
+  > fired, or the escalation looks broken on exactly one day a year with nothing
+  > to explain it.
+
+  Not on the Halloween path. Nothing here is a blocker for `pak/3`.

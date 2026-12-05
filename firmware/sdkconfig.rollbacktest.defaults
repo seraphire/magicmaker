@@ -1,0 +1,5 @@
+# Rollback rehearsal image ONLY - layered on top of sdkconfig.defaults:
+#   idf.py -B build/rbtest -D SDKCONFIG=build/rbtest/sdkconfig \
+#          -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.rollbacktest.defaults" build
+# Never publish an image built with this file.
+CONFIG_MM_TEST_ABORT_BEFORE_VALID=y

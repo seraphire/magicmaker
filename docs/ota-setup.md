@@ -4,6 +4,19 @@ Everything in the firmware is built and verified — it's just pointed at the
 `https://example.com/manifest.json` placeholder, which is what keeps it dormant.
 This is how to give it a real home.
 
+> **Two channels, one repo.** `release.ps1` publishes to the `ota` branch by
+> default and to `beta` with `-Beta`, which also cuts the GitHub release as a
+> prerelease so it never becomes "Latest". Same host, same signing key, same
+> tooling; the only difference is which branch the manifest lands on, and
+> therefore which devices see it. The device picks a channel **by name**
+> (`channel stable` / `channel beta`), never by editing a URL — which is what
+> stops a beta manifest from relocating a shipped unit's update address.
+>
+> A beta version needs a fourth number (`1.6.0.1`) so it sorts above the stable
+> it is based on. That is one-way: a unit on `1.6.0.1` reads stable's `1.6.0` as
+> older and declines it, so moving back to stable is a hand-upload, not a
+> channel flip.
+
 ---
 
 ## The one hard constraint: it must be publicly readable

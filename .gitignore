@@ -32,3 +32,6 @@ signing/
 
 # --- devbox local settings ---
 devbox/.env
+
+# --- embedded fallback clips (built into the firmware; not redistributed) ---
+firmware/main/embedded/*.mp3

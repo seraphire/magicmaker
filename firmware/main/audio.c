@@ -1,4 +1,6 @@
 #include "audio.h"
+#include "embedded.h"
+#include "heapstat.h"
 #include "config.h"
 
 #include <stdio.h>
@@ -15,6 +17,8 @@
 #include "driver/i2s_std.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"         // what a clip costs to play, logged once
+#include "esp_memory_utils.h"      // esp_ptr_external_ram - PSRAM or internal?
 #include "mp3dec.h"                // Helix, via chmorgan/esp-libhelix-mp3
 
 static const char *TAG = "audio";
@@ -29,11 +33,37 @@ static uint32_t s_cur_rate = AUDIO_SAMPLE_RATE;
 static volatile bool s_stop_req = false;   // cut the current clip short
 
 // Requests from other tasks: fixed-size path strings on a queue.
-#define PATH_MAX_LEN 64
+//
+// The SAME constant countdown.c builds its paths with, not a second number that
+// happens to match. It was 64 while CD_PATH_MAX was 96, and countdown.h already
+// spells out what that costs: the smaller of two disagreeing buffers wins
+// silently, and truncation here does not error - it produces a path that
+// resolves to nothing, the tap falls back to a cue, and it sounds fine. A bug
+// you can only find by noticing an absence, on a shelf, in someone else's
+// house.
+//
+// Nothing had been long enough to reach it. The layout in docs/media-layout.md
+// puts pak/<n>/ in front of every clip path, so it would have.
+//
+// Cost of widening: the request queue goes 8x64 to 8x96 (+256 bytes of heap)
+// and the deepest stack frame here grows 160 bytes against a 6144-byte task
+// stack. Both are noise; two numbers that must agree and cannot check each
+// other are not.
+#include "countdown.h"          // CD_PATH_MAX, and the static assert behind it
+#define PATH_MAX_LEN CD_PATH_MAX
 static QueueHandle_t s_req_q = NULL;
 
 // Set true on request, cleared by the audio task when the file finishes.
 static volatile bool s_playing = false;
+
+// Clips that got as far as playing, and clips that could not start because
+// their buffers or decoder would not fit in memory. Counters rather than a
+// flag, so a caller compares before and after its own audio_play() without a
+// race over who cleared what. Only MEMORY failures count here: a missing or
+// unreadable clip will not start however long anybody waits, so it is not a
+// reason to retry (main.c's play_or_swirl()).
+static volatile uint32_t s_starts = 0;
+static volatile uint32_t s_start_fails = 0;
 
 // Streaming buffers. 512 mono frames per read; expanded to stereo for I2S.
 #define CHUNK_FRAMES 512
@@ -43,11 +73,43 @@ static volatile bool s_playing = false;
 // pin; if the pot is disabled it just stays at AUDIO_VOLUME.
 // ---------------------------------------------------------------------------
 static volatile int s_volume = AUDIO_VOLUME;
+static volatile int s_pot_raw = -1;       // last reading, for the `volume` command
 
 #if USE_VOLUME_POT
 #include "esp_adc/adc_oneshot.h"
 static adc_oneshot_unit_handle_t s_adc = NULL;
 static adc_channel_t             s_vol_ch;
+
+// The ends of the knob's travel, in raw ADC counts (0..4095). A pot turned all
+// the way down does not read 0 - wiper resistance and ADC offset leave a few
+// dozen counts - and the old straight mapping turned those into a quiet but
+// audible volume (Ben, 13 Sep 2026: "as low as it can go, and I'm still hearing
+// audio"). Below POT_DEAD_LOW is silence; above POT_DEAD_HIGH is full.
+// Calibrate against `volume` on the CLI, which prints the raw reading.
+#define POT_DEAD_LOW   120
+#define POT_DEAD_HIGH  3900
+
+// Half straight, half squared. Loudness is heard roughly logarithmically, so a
+// straight line spends the bottom of the knob going from silent to already
+// loud; but squared alone was too steep for this pot - on magic2 a third of the
+// way up (raw 1332) gave 22 of 256 and sounded barely there (15 Sep 2026). The
+// blend keeps fine control near silence and puts that position near 50.
+static int pot_to_volume(int raw)
+{
+    if (raw <= POT_DEAD_LOW)  return 0;
+    if (raw >= POT_DEAD_HIGH) return 256;
+    long x = (long)(raw - POT_DEAD_LOW) * 256 / (POT_DEAD_HIGH - POT_DEAD_LOW);   // 0..256
+    return (int)((x * x / 256 + x) / 2);
+}
+
+static bool pot_read(int *vol)
+{
+    int raw = 0;
+    if (!s_adc || adc_oneshot_read(s_adc, s_vol_ch, &raw) != ESP_OK) return false;
+    s_pot_raw = raw;
+    *vol = pot_to_volume(raw);
+    return true;
+}
 
 static void volume_pot_init(void)
 {
@@ -60,21 +122,35 @@ static void volume_pot_init(void)
     if (adc_oneshot_new_unit(&ucfg, &s_adc) != ESP_OK) { s_adc = NULL; return; }
     adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
     adc_oneshot_config_channel(s_adc, s_vol_ch, &ccfg);
-    ESP_LOGI(TAG, "Volume knob active on GPIO %d", VOLUME_POT_GPIO);
+
+    // Start where the knob IS. s_volume used to begin at AUDIO_VOLUME (full) and
+    // only crept toward the knob a quarter-step per chunk once a clip played, so
+    // with the knob down the boot greeting said "Wel-" at full volume and then
+    // vanished (Ben, 15 Sep 2026).
+    int v;
+    if (pot_read(&v)) s_volume = v;
+    ESP_LOGI(TAG, "Volume knob active on GPIO %d (raw %d -> volume %d)",
+             VOLUME_POT_GPIO, s_pot_raw, s_volume);
 }
 
+// Once per chunk while playing: light smoothing kills ADC jitter.
 static void volume_pot_update(void)
 {
-    if (!s_adc) return;
-    int raw = 0;
-    if (adc_oneshot_read(s_adc, s_vol_ch, &raw) != ESP_OK) return;
-    int v = (raw * 256) / 4095;
-    if (v > 256) v = 256;
-    s_volume = (s_volume * 3 + v) / 4;   // light smoothing kills ADC jitter
+    int v;
+    if (pot_read(&v)) s_volume = (s_volume * 3 + v) / 4;
+}
+
+// At the start of every clip: no smoothing, so a knob turned while the device
+// sat idle is obeyed from the first sample rather than a quarter-second late.
+static void volume_pot_snap(void)
+{
+    int v;
+    if (pot_read(&v)) s_volume = v;
 }
 #else
 static void volume_pot_init(void)   {}
 static void volume_pot_update(void) {}
+static void volume_pot_snap(void)   {}
 #endif
 
 // ---------------------------------------------------------------------------
@@ -196,7 +272,8 @@ static void stream_stereo(FILE *f, uint32_t data_bytes)
 {
     int16_t *in  = malloc(CHUNK_FRAMES * 2 * sizeof(int16_t)); // stereo in
     int16_t *out = malloc(CHUNK_FRAMES * 2 * sizeof(int16_t));
-    if (!in || !out) { ESP_LOGE(TAG, "OOM"); free(in); free(out); return; }
+    if (!in || !out) { ESP_LOGE(TAG, "OOM"); s_start_fails++; free(in); free(out); return; }
+    s_starts++;
 
     uint32_t remaining = data_bytes;
     size_t w;
@@ -223,7 +300,8 @@ static void stream_mono(FILE *f, uint32_t data_bytes)
 {
     int16_t *in  = malloc(CHUNK_FRAMES * sizeof(int16_t));        // mono in
     int16_t *out = malloc(CHUNK_FRAMES * 2 * sizeof(int16_t));    // stereo out
-    if (!in || !out) { ESP_LOGE(TAG, "OOM"); free(in); free(out); return; }
+    if (!in || !out) { ESP_LOGE(TAG, "OOM"); s_start_fails++; free(in); free(out); return; }
+    s_starts++;
 
     uint32_t remaining = data_bytes;
     size_t w;
@@ -309,6 +387,16 @@ static void play_wav(const char *path)
 // ---------------------------------------------------------------------------
 #define MP3_INBUF   (2 * MAINBUF_SIZE)                    // one frame + refill slack
 #define MP3_MAXSAMP (MAX_NGRAN * MAX_NSAMP * MAX_NCHAN)   // biggest frame Helix emits
+
+// The clip buffers go to PSRAM when there is PSRAM, and to internal RAM when
+// there is not, so the same image plays on either board. heap_caps_free()
+// frees both, and free() would too - these are one heap with two pools.
+static void *mp3_buf_alloc(size_t n)
+{
+    return heap_caps_malloc_prefer(n, 2,
+                                   MALLOC_CAP_SPIRAM   | MALLOC_CAP_8BIT,
+                                   MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
 
 // An ID3v2 tag sits in front of the audio and can contain bytes that look like
 // a frame header, so skip it properly rather than letting the sync search walk
@@ -405,23 +493,64 @@ out:
     fseek(f, start, SEEK_SET);                       // always hand the file back unmoved
 }
 
-static void play_mp3(const char *path)
+// Takes ownership of `f` (closes it). `path` is only a label for the log - an
+// embedded fallback clip is played from memory through fmemopen().
+static void play_mp3_f(FILE *f, const char *path)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGE(TAG, "Cannot open %s", path); return; }
     skip_id3v2(f);
 
     mp3_gapless_t gap;
     parse_gapless(f, &gap);
 
+    size_t heap_before = heap_int_free();
     HMP3Decoder dec  = MP3InitDecoder();
-    uint8_t *in      = malloc(MP3_INBUF);
-    int16_t *pcm     = malloc(MP3_MAXSAMP * sizeof(int16_t));
+    size_t heap_mid  = heap_int_free();
+    // PSRAM first, internal RAM if there is no PSRAM (or it is full). These
+    // three are the per-clip cost that used to collide with a TLS handshake:
+    // 17,704 B, of which `out` alone wants 9,216 contiguous. They are copied
+    // into the I2S DMA buffers rather than being DMA'd from, so PSRAM is safe
+    // here - anything the hardware reads directly must stay internal.
+    uint8_t *in      = mp3_buf_alloc(MP3_INBUF);
+    int16_t *pcm     = mp3_buf_alloc(MP3_MAXSAMP * sizeof(int16_t));
     // Worst case one frame is all-mono samples, each doubled into stereo.
-    int16_t *out     = malloc(MP3_MAXSAMP * 2 * sizeof(int16_t));
+    int16_t *out     = mp3_buf_alloc(MP3_MAXSAMP * 2 * sizeof(int16_t));
     if (!dec || !in || !pcm || !out) {
         ESP_LOGE(TAG, "MP3 init OOM for %s", path);
+        s_start_fails++;
         goto done;
+    }
+    s_starts++;
+    {
+        // Once per boot: what a clip costs to play. This is the number that
+        // decides whether a tap during a pack sync must wait for it (RAM
+        // audit, 15 Sep 2026) - measured, not estimated.
+        //
+        // The three buffers are FIXED SIZE and identical for every clip, so
+        // this cost cannot vary with the file: not its length, not its rate,
+        // not mono versus stereo. A boot that logged 60,168 B against 42,396 B
+        // on another (17 Sep) was measuring a free-heap DELTA that another task
+        // moved in between, not a dearer clip. So the sizes below are stated
+        // rather than subtracted, and only the decoder - whose allocation is
+        // inside Helix - is still a delta, taken across that call alone.
+        static bool s_mp3_cost_logged = false;
+        if (!s_mp3_cost_logged) {
+            s_mp3_cost_logged = true;
+            const unsigned fixed = (unsigned)(MP3_INBUF
+                                 + MP3_MAXSAMP * sizeof(int16_t)
+                                 + MP3_MAXSAMP * 2 * sizeof(int16_t));
+            // Where the buffers landed decides what this costs INTERNAL RAM,
+            // which is the budget that runs out: in PSRAM they cost none of it.
+            const bool ext = esp_ptr_external_ram(in);
+            ESP_LOGI(TAG, "MP3 decoder ~%u B internal + fixed buffers %u B %s "
+                          "= %u B per clip "
+                          "(heap %u free, %u largest block while playing)",
+                     (unsigned)(heap_before > heap_mid ? heap_before - heap_mid : 0),
+                     fixed, ext ? "in PSRAM" : "internal",
+                     (unsigned)((heap_before > heap_mid ? heap_before - heap_mid : 0)
+                                + (ext ? 0 : fixed)),
+                     (unsigned)heap_int_free(),
+                     (unsigned)heap_int_largest());
+        }
     }
 
     uint8_t *rp    = in;
@@ -520,7 +649,7 @@ static void play_mp3(const char *path)
 
 done:
     if (dec) MP3FreeDecoder(dec);
-    free(in); free(pcm); free(out);
+    heap_caps_free(in); heap_caps_free(pcm); heap_caps_free(out);
     fclose(f);
 }
 
@@ -672,12 +801,70 @@ int audio_pick_variant(const char *logical, uint8_t avoid, char *out, size_t out
 // often an MP3 called .wav (or the reverse), and a name-based guess turns that
 // into silence with no explanation.
 // ---------------------------------------------------------------------------
+static void play_mp3(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { ESP_LOGE(TAG, "Cannot open %s", path); return; }
+    play_mp3_f(f, path);
+}
+
+// --- when the clip is not on flash ---------------------------------------------
+//
+// A tap always makes a sound. The storage partition is not written by an OTA,
+// so a device can run firmware whose clips never arrived - a half-finished
+// pack, a pack published before the firmware, a rolled-back retirement. The
+// chain, in order:
+//
+//   1. the 1.5.0 name for the same clip: sys/prompt/X -> Program/X, and
+//      sys/cue/X -> the partition root, where v1 kept them. An upgraded gift
+//      still carries its whole v1 tree.
+//   2. a must-have compiled into the firmware (embedded.c) - the few prompts a
+//      device needs to get itself back online and updated, plus the chime.
+//   3. for anything else under sys/, the embedded chime: the floor of the floor.
+//   4. silence, and a log line saying which of the above were tried.
+static bool legacy_name(const char *want, char *out, size_t out_sz)
+{
+    static const struct { const char *v2, *v1; } MAP[] = {
+        { "/spiffs/sys/prompt/", "/spiffs/Program/" },
+        { "/spiffs/sys/cue/",    "/spiffs/" },
+    };
+    for (size_t i = 0; i < sizeof(MAP) / sizeof(MAP[0]); i++) {
+        size_t n = strlen(MAP[i].v2);
+        if (strncmp(want, MAP[i].v2, n) != 0) continue;
+        char cand[PATH_MAX_LEN];
+        if (snprintf(cand, sizeof(cand), "%s%s", MAP[i].v1, want + n) >= (int)sizeof(cand)) return false;
+        return audio_resolve(cand, out, out_sz);
+    }
+    return false;
+}
+
+static bool play_embedded(const char *want, bool chime_ok)
+{
+    const uint8_t *data; size_t len;
+    const char *name = embedded_find(want, &data, &len);
+    if (!name && chime_ok && strncmp(want, "/spiffs/sys/", 12) == 0)
+        name = embedded_find("chime", &data, &len);
+    if (!name) return false;
+    FILE *f = fmemopen((void *)data, len, "rb");
+    if (!f) return false;
+    ESP_LOGW(TAG, "%s is not on flash - playing the built-in '%s'", want, name);
+    play_mp3_f(f, name);
+    return true;
+}
+
 static void play_file(const char *want)
 {
+    volume_pot_snap();
     char path[PATH_MAX_LEN];
     if (!audio_resolve(want, path, sizeof(path))) {
-        ESP_LOGE(TAG, "No such clip: %s (tried the other extension too)", want);
-        return;
+        if (legacy_name(want, path, sizeof(path))) {
+            ESP_LOGW(TAG, "%s missing - using the 1.5.0 copy %s", want, path);
+        } else {
+            if (play_embedded(want, true)) return;
+            ESP_LOGE(TAG, "No such clip: %s (tried the other extension, the 1.5.0 "
+                          "name and the built-in set)", want);
+            return;
+        }
     }
 
     FILE *f = fopen(path, "rb");
@@ -754,6 +941,12 @@ void audio_init(void)
     ESP_LOGI(TAG, "Audio engine started");
 }
 
+void audio_volume_get(int *raw, int *volume)
+{
+    if (raw)    *raw = s_pot_raw;
+    if (volume) *volume = s_volume;
+}
+
 void audio_play(const char *path)
 {
     if (!s_req_q) return;
@@ -766,6 +959,9 @@ void audio_play(const char *path)
         ESP_LOGW(TAG, "Audio queue full, dropped %s", path);
     }
 }
+
+uint32_t audio_starts(void)         { return s_starts; }
+uint32_t audio_start_failures(void) { return s_start_fails; }
 
 bool audio_is_playing(void)
 {

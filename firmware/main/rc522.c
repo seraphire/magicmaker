@@ -15,11 +15,14 @@ static spi_device_handle_t s_spi = NULL;
 #define CommandReg      0x01
 #define CommIEnReg      0x02
 #define CommIrqReg      0x04
+#define DivIrqReg       0x05
 #define ErrorReg        0x06
 #define FIFODataReg     0x09
 #define FIFOLevelReg    0x0A
 #define ControlReg      0x0C
 #define BitFramingReg   0x0D
+#define CRCResultRegM   0x21
+#define CRCResultRegL   0x22
 #define ModeReg         0x11
 #define TxControlReg    0x14
 #define TxASKReg        0x15
@@ -31,12 +34,25 @@ static spi_device_handle_t s_spi = NULL;
 
 // --- commands --------------------------------------------------------------
 #define PCD_IDLE        0x00
+#define PCD_CALCCRC     0x03
 #define PCD_TRANSCEIVE  0x0C
 #define PCD_RESETPHASE  0x0F
 
 #define PICC_REQIDL     0x26   // REQA - wake IDLE cards
 #define PICC_REQALL     0x52   // WUPA - wake IDLE *and* halted cards
-#define PICC_ANTICOLL   0x93   // anticollision, cascade level 1
+#define PICC_ANTICOLL   0x93   // anticollision / select, cascade level 1
+#define PICC_ANTICOLL2  0x95   // anticollision / select, cascade level 2
+
+// The cascade tag. When a level-1 anticollision comes back with this in its
+// first byte, the four bytes are NOT a UID: they are CT || uid[0..2], and the
+// rest of the UID is only obtainable at cascade level 2.
+#define PICC_CASCADE_TAG 0x88
+
+// SAK bit 3. Set = "there is another cascade level"; clear = the UID is
+// complete. This is the authoritative answer, and the reason a SELECT has to
+// happen at all: the cascade tag says a level 2 exists, the SAK confirms
+// whether level 2 was the last one.
+#define SAK_CASCADE     0x04
 
 #define MI_OK           0
 #define MI_NOTAGERR     1
@@ -120,6 +136,63 @@ static uint8_t rc522_to_card(uint8_t cmd, uint8_t *send, uint8_t sendLen,
     return status;
 }
 
+// CRC_A over `len` bytes, using the chip's own coprocessor rather than a table
+// in flash. Needed by SELECT, which is the only command here that the card
+// checksums - anticollision deliberately has no CRC, because a colliding
+// response would never produce a valid one.
+static void rc522_crc(const uint8_t *data, uint8_t len, uint8_t out[2])
+{
+    clr_bits(DivIrqReg, 0x04);               // clear CRCIRq
+    set_bits(FIFOLevelReg, 0x80);            // flush FIFO
+    for (uint8_t i = 0; i < len; i++) rc522_write(FIFODataReg, data[i]);
+    rc522_write(CommandReg, PCD_CALCCRC);
+
+    // Bounded, like rc522_to_card: a card pulled out of the field mid-command
+    // must not wedge the poll task.
+    int i = 2000;
+    uint8_t n;
+    do { n = rc522_read(DivIrqReg); i--; } while (i != 0 && !(n & 0x04));
+
+    out[0] = rc522_read(CRCResultRegL);
+    out[1] = rc522_read(CRCResultRegM);
+}
+
+// One cascade level: anticollision to learn four bytes, then SELECT to commit
+// to them and read the SAK.
+//
+// `cmd` is 0x93 (level 1) or 0x95 (level 2). On success `part` holds the four
+// bytes and *sak the select acknowledge. The BCC is checked here rather than by
+// the caller, because a bad checksum at level 1 and a bad one at level 2 are
+// the same failure and deserve the same answer.
+static rc522_stage_t cascade(uint8_t cmd, uint8_t part[4], uint8_t *sak)
+{
+    uint8_t  buf[MAX_LEN];
+    uint16_t bits = 0;
+
+    rc522_write(BitFramingReg, 0x00);        // full bytes
+    buf[0] = cmd;
+    buf[1] = 0x20;                           // NVB = 2 bytes: "send me all of it"
+    if (rc522_to_card(PCD_TRANSCEIVE, buf, 2, buf, &bits) != MI_OK)
+        return RC522_WOKE;
+
+    if (!rc522_bcc_ok(buf)) return RC522_BCC;   // rc522_uid.c, and tested there
+
+    memcpy(part, buf, 4);
+
+    // SELECT: 7 bytes (cmd, NVB=0x70, the four UID bytes, BCC) plus CRC_A.
+    uint8_t sel[9];
+    sel[0] = cmd;
+    sel[1] = 0x70;
+    memcpy(sel + 2, buf, 5);                 // uid part + its BCC
+    rc522_crc(sel, 7, sel + 7);
+
+    if (rc522_to_card(PCD_TRANSCEIVE, sel, 9, buf, &bits) != MI_OK || bits < 8)
+        return RC522_WOKE;
+
+    *sak = buf[0];
+    return RC522_OK;
+}
+
 uint8_t rc522_version(void) { return rc522_read(VersionReg); }
 
 esp_err_t rc522_init(void)
@@ -170,8 +243,16 @@ esp_err_t rc522_init(void)
     antenna_on();
 
     uint8_t v = rc522_version();
+    // 0x82 is on this list because a reader on the bench reported it on
+    // 22 Nov 2026 and read cards perfectly - consistently, over minutes, on
+    // every heartbeat. A marginal MISO line gives a VARYING byte; a steady
+    // unusual one is the chip's real answer. Only 0x00/0xFF mean "not there"
+    // (trigger.c:286 is the only place that acts on this at all), so an
+    // unrecognised-but-working reader should not be labelled in a way that
+    // sends somebody hunting a fault that is not there.
     const char *tag = (v == 0x91 || v == 0x92) ? "genuine"
                     : (v == 0x88 || v == 0xB2) ? "clone"
+                    : (v == 0x82)              ? "clone (seen on the bench, reads fine)"
                     : (v == 0x00 || v == 0xFF) ? "NO RESPONSE - check wiring/power!"
                     : "unknown";
     ESP_LOGI(TAG, "RC522 version 0x%02X (%s)", v, tag);
@@ -183,6 +264,22 @@ static bool s_wupa = false;
 void rc522_set_wupa(bool on) { s_wupa = on; }
 bool rc522_get_wupa(void)    { return s_wupa; }
 
+// Read a card's UID, running as many cascade levels as the card asks for.
+//
+// This used to stop after one level and report `uid_len = 4` unconditionally,
+// which is correct for MIFARE Classic and WRONG for every 7-byte tag - NTAG,
+// Ultralight, DESFire: the stickers and bands people actually own. A
+// double-size UID answers level 1 with CT || uid[0..2], so the "UID" we stored
+// for such a card was the constant 0x88 followed by three of its seven bytes.
+// Not merely truncated - it did not contain the fourth byte at all, and every
+// NTAG on the shelf enrolled under a key beginning 88.
+//
+// Ten-byte (triple-size) UIDs are deliberately NOT supported, and that is a
+// decision rather than an omission: an NVS key holds 15 characters and ten
+// bytes of hex needs twenty, so a third level could be read but never stored
+// under the identity the rest of the system uses. Nothing in ISO 14443-A
+// commerce ships one. If one ever taps, it is refused loudly below instead of
+// being silently shortened into somebody else's card.
 rc522_stage_t rc522_probe(uint8_t *uid, uint8_t *uid_len)
 {
     uint8_t  buf[MAX_LEN];
@@ -194,22 +291,24 @@ rc522_stage_t rc522_probe(uint8_t *uid, uint8_t *uid_len)
     if (rc522_to_card(PCD_TRANSCEIVE, buf, 1, buf, &bits) != MI_OK || bits != 0x10)
         return RC522_QUIET;
 
-    // Anticollision: read the 4-byte UID + BCC checksum.
-    uint8_t  ser[MAX_LEN];
-    uint16_t unLen = 0;
-    rc522_write(BitFramingReg, 0x00);          // full bytes
-    ser[0] = PICC_ANTICOLL;
-    ser[1] = 0x20;
-    if (rc522_to_card(PCD_TRANSCEIVE, ser, 2, ser, &unLen) != MI_OK)
-        return RC522_WOKE;
+    // Everything below this line is TALKING TO THE CHIP. What the answers MEAN
+    // lives in rc522_uid.c and is covered by `selftest`, so a device with no
+    // reader still exercises the assembly - which is the half that was written
+    // out of a spec rather than measured.
+    uint8_t l1[4], l2[4], sak1 = 0, sak2 = 0;
+    rc522_stage_t st = cascade(PICC_ANTICOLL, l1, &sak1);
+    if (st != RC522_OK) return st;
 
-    uint8_t chk = 0;
-    for (int i = 0; i < 4; i++) chk ^= ser[i];
-    if (chk != ser[4]) return RC522_BCC;       // checksum mismatch -> garbage read
+    if (!rc522_uid_needs_l2(l1))
+        return rc522_uid_assemble(l1, NULL, 0, uid, uid_len);
 
-    memcpy(uid, ser, 4);
-    *uid_len = 4;
-    return RC522_OK;
+    st = cascade(PICC_ANTICOLL2, l2, &sak2);
+    if (st != RC522_OK) return st;
+
+    st = rc522_uid_assemble(l1, l2, sak2, uid, uid_len);
+    if (st != RC522_OK)
+        ESP_LOGW(TAG, "10-byte UID card - not supported, see rc522_uid.c");
+    return st;
 }
 
 bool rc522_read_uid(uint8_t *uid, uint8_t *uid_len)
