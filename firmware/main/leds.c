@@ -1,4 +1,5 @@
 #include "leds.h"
+#include "pulsenv.h"
 #include "config.h"
 #include <math.h>
 #include <string.h>
@@ -494,36 +495,19 @@ void leds_reward_step(void)
 // choreography. Used for the repeat-tap cheeky lines, which are an aside rather
 // than a moment and would be oversold by a full show.
 //
-// Two things stop it strobing. The envelope attacks quickly but releases
-// slowly, so a syllable lights it and the gap after fades rather than snapping
-// dark. And the floor keeps a third of the brightness on at all times, so the
-// effect reads as breathing with the voice rather than blinking at it.
+// The envelope lives in pulsenv.c (host-tested). It releases fast so the gaps
+// between syllables read as gaps, follows the voice relative to any music bed
+// under it, and never drops below PULSE_FLOOR (10%) while it runs. The old
+// slow release made it look like a solid colour (Ben, 9 Dec 2026).
 // ---------------------------------------------------------------------------
-static float s_pulse_env = 0.0f;
+static pulse_env_t s_pulse;
 
-void leds_pulse_reset(void) { s_pulse_env = 0.0f; }
+void leds_pulse_reset(void) { pulse_env_reset(&s_pulse); }
 
 void leds_pulse_step(uint8_t level, uint32_t rgb)
 {
-    const float ATTACK  = 0.60f;  // toward a louder level: quick, so it feels live
-    const float RELEASE = 0.07f;  // back down: slow, so it fades instead of cutting
-    const float FLOOR   = 0.06f;  // never fully dark, but barely lit between words
-    const float GAIN    = 1.8f;   // speech peaks near 0.65 of full scale; lift it
-                                  // past 1.0 so ordinary syllables reach the top
-                                  // rather than only the loudest one in a clip
-
-    float lvl = (level / 255.0f) * GAIN;
-    if (lvl > 1.0f) lvl = 1.0f;
-    s_pulse_env += (lvl - s_pulse_env) * (lvl > s_pulse_env ? ATTACK : RELEASE);
-
-    // Squared, because the eye isn't linear and the LED is. A straight ramp
-    // measures like a 2.3x swing and looks like almost nothing; squaring pulls
-    // the quiet end down hard, so the gaps between syllables actually read as
-    // gaps. With the floor this swings roughly 0.10 to 1.0 instead of 0.34 to
-    // 0.78 - the same input, an order of magnitude more visible.
-    float shaped = s_pulse_env * s_pulse_env;
-    float b = FLOOR + (1.0f - FLOOR) * shaped;
-    if (b > 1.0f) b = 1.0f;
+    float shaped = pulse_env_step(&s_pulse, level);
+    float b = PULSE_FLOOR + (1.0f - PULSE_FLOOR) * shaped;
 
     uint8_t r = dim((uint32_t)(((rgb >> 16) & 0xFF) * b));
     uint8_t g = dim((uint32_t)(((rgb >> 8)  & 0xFF) * b));
@@ -531,7 +515,7 @@ void leds_pulse_step(uint8_t level, uint32_t rgb)
 
     for (int i = 0; i < s_ring; i++)   px(ring_px(i),   r, g, bl);
     // Face runs a touch behind the ring so the two aren't one flat block.
-    float fb = FLOOR + (1.0f - FLOOR) * (shaped * 0.7f);
+    float fb = PULSE_FLOOR + (1.0f - PULSE_FLOOR) * (shaped * 0.7f);
     for (int i = 0; i < s_mickey; i++)
         px(mickey_px(i),
                             dim((uint32_t)(((rgb >> 16) & 0xFF) * fb)),
@@ -1210,13 +1194,27 @@ void leds_idle_step(void)
 //
 // Rarer and gentler than the Wi-Fi twinkle, too: this can run for days, and
 // anything eye-catching enough to notice once is maddening by the third
-// evening. One spark at a time, no white flash, fading back into the glow it
-// came from.
+// evening. No white flash, fading back into the glow it came from.
+//
+// Livelier and whiter than it first shipped (Ben, 8 Dec 2026). One pale-blue
+// spark at a time read as part of the breathe ("I was looking for it and was
+// having trouble telling it was sparkling"); two quick ones read as "a single
+// white pixel that changes periodically". What he asked for is halfway to the
+// boot twinkle - several at once - with each one fading in and out slowly
+// inside the glow. So: up to a sixth of the ring at once (the boot twinkle
+// allows a third), each living about 1.8 s on a smooth sin^2 swell, near-white
+// at the peak. Still not the Wi-Fi twinkle: no white flash, no blue tail, and
+// the breathe stays underneath. Tune here.
+#define PEND_LIVE_DIV 6                         // at most s_ring / this at once
+#define PEND_R 210                              // peak colour added to the glow:
+#define PEND_G 215                              // near-white with a cool edge
+#define PEND_B 235                              // (was 120/140/180, pale blue)
 void leds_idle_pending_step(void)
 {
     static uint8_t life[RING_LED_MAX];
-    const uint8_t  LIFE  = 60;                 // frames a spark lives
-    const int      SPAWN = 40;                 // 1-in-N frames spawns one
+    const uint8_t  LIFE  = 90;                 // frames a spark lives (~1.8 s at 20 ms)
+    const int      SPAWN = 16;                 // 1-in-N frames spawns one
+    const int      LIVE_MAX = (s_ring / PEND_LIVE_DIV) > 1 ? s_ring / PEND_LIVE_DIV : 1;
 
     // The glow underneath, unchanged - so the base look is identical and only
     // the spark is new.
@@ -1228,20 +1226,23 @@ void leds_idle_pending_step(void)
 
     int live = 0;
     for (int i = 0; i < s_ring; i++) if (life[i]) live++;
-    if (!live && (int)(esp_random() % SPAWN) == 0)
-        life[esp_random() % s_ring] = LIFE;
+    if (live < LIVE_MAX && (int)(esp_random() % SPAWN) == 0) {
+        int idx = esp_random() % s_ring;
+        if (!life[idx]) life[idx] = LIFE;
+    }
 
     for (int i = 0; i < s_ring; i++) {
         if (life[i]) {
-            // Triangular rise and fall, so it swells out of the glow and sinks
-            // back rather than snapping on. Added to the base colour, clamped -
-            // a spark is the glow getting brighter, not a different colour
-            // appearing over it.
+            // A sin^2 swell, so it eases out of the glow and sinks back with
+            // no visible start or end - the triangle it had before read as a
+            // pixel switching on. Added to the base colour, clamped: a spark
+            // is the glow getting brighter, not a different colour on top.
             float t = (float)life[i] / LIFE;                  // 1..0
-            float e = (t > 0.5f) ? (1.0f - t) * 2.0f : t * 2.0f;
-            uint32_t r = br + (uint32_t)(dim(120) * e);
-            uint32_t g = bg + (uint32_t)(dim(140) * e);
-            uint32_t b = bb + (uint32_t)(dim(180) * e);
+            float sn = sinf(3.14159265f * t);
+            float e = sn * sn;
+            uint32_t r = br + (uint32_t)(dim(PEND_R) * e);
+            uint32_t g = bg + (uint32_t)(dim(PEND_G) * e);
+            uint32_t b = bb + (uint32_t)(dim(PEND_B) * e);
             px(ring_px(i), r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
             life[i]--;
         } else {

@@ -42,7 +42,7 @@ static const char *TAG = "occasions";
 #define OCC_READ_MAX 256
 
 #define NS_CUES "occq"  // cue packs per subscription slot (occ_cues_get), same keys
-#define OCC_CUES_READ_MAX 160   // CUEPACK_CSV_MAX is 128; room to grow, as above
+// OCC_CUES_READ_MAX (160, in occasions.h): CUEPACK_CSV_MAX is 128; room to grow, as above
 
 // Copy a UTF-8 string without splitting a character. An emoji is a multi-byte
 // sequence, often several joined by zero-width joiners; a plain strncpy that
@@ -175,21 +175,19 @@ void occ_icon_parse(char *dst, size_t dst_sz, const char *src)
     dst[out] = '\0';
 }
 
-bool occ_get(int i, occasion_t *out)
+// Read one record through a handle the caller holds. Every reader of a slot
+// comes through here, so the length tolerance and the terminators below are
+// applied identically whether the slot is read alone or as part of a listing.
+// `nkey` is the key index within the namespace (slot - OCC_USER_MAX for "occs").
+// REC_BAD is a record that is stored and fails valid(): occ_get() logs it.
+enum { REC_NONE = 0, REC_OK = 1, REC_BAD = -1 };
+static int read_rec_ex(nvs_handle_t h, int nkey, occasion_t *out)
 {
-    if (!out || i < 0 || i >= OCC_MAX) return false;
-    if (i == OCC_TRIP) return trip_as_occasion(out);
-
-    nvs_handle_t h;
-    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return false;
-
     uint8_t buf[OCC_READ_MAX];
     size_t  sz = sizeof(buf);
     char key[8];
-    slot_key(i, key);
-    esp_err_t rc = nvs_get_blob(h, key, buf, &sz);
-    nvs_close(h);
-    if (rc != ESP_OK || sz == 0) return false;
+    slot_key(nkey, key);
+    if (nvs_get_blob(h, key, buf, &sz) != ESP_OK || sz == 0) return REC_NONE;
 
     memset(out, 0, sizeof(*out));
     memcpy(out, buf, (sz < sizeof(*out)) ? sz : sizeof(*out));
@@ -204,8 +202,25 @@ bool occ_get(int i, occasion_t *out)
     out->owner[PERSON_ID_LEN - 1]   = '\0';   // all three are walked with strlen
     out->owners[OCC_OWNERS_LEN - 1] = '\0';   // downstream, so an unterminated one
     out->group[PERSON_ID_LEN - 1]   = '\0';   // runs off the end of the record
-    if (!valid(out)) { ESP_LOGW(TAG, "slot %d holds an invalid record", i); return false; }
-    return true;
+    return valid(out) ? REC_OK : REC_BAD;
+}
+
+static bool read_rec(nvs_handle_t h, int nkey, occasion_t *out)
+{
+    return read_rec_ex(h, nkey, out) == REC_OK;
+}
+
+bool occ_get(int i, occasion_t *out)
+{
+    if (!out || i < 0 || i >= OCC_MAX) return false;
+    if (i == OCC_TRIP) return trip_as_occasion(out);
+
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) return false;
+    int rc = read_rec_ex(h, i, out);
+    nvs_close(h);
+    if (rc == REC_BAD) ESP_LOGW(TAG, "slot %d holds an invalid record", i);
+    return rc == REC_OK;
 }
 
 bool occ_set(int i, const occasion_t *o)
@@ -241,14 +256,14 @@ bool occ_clear(int i)
 // occ_effective_get(), not occ_get(). They read occ_get() until the contest
 // widened, which meant every subscription slot answered INT_MIN / false - so a
 // generated birthday was stored, listed, and then silently never in window.
-int occ_days_remaining(int i)
+//
+// The arithmetic itself lives in the *_of() helpers below, which take the
+// record and the date rather than a slot, so occ_each() can answer for a whole
+// listing from one read of each record and one look at the clock.
+static int days_of(const occasion_t *op, const struct tm *nowp)
 {
-    occasion_t o;
-    if (!occ_effective_get(i, &o)) return INT_MIN;
-
-    struct tm now;
-    if (!ntp_localtime(&now)) return INT_MIN;
-
+    const occasion_t o = *op;
+    const struct tm now = *nowp;
     int  y     = now.tm_year + 1900;
     long today = occ_days_from_civil(y, now.tm_mon + 1, now.tm_mday);
 
@@ -276,11 +291,19 @@ int occ_days_remaining(int i)
     return (int)d;
 }
 
-bool occ_in_window(int i)
+int occ_days_remaining(int i)
 {
     occasion_t o;
-    if (!occ_effective_get(i, &o)) return false;
-    int days = occ_days_remaining(i);
+    if (!occ_effective_get(i, &o)) return INT_MIN;
+    struct tm now;
+    if (!ntp_localtime(&now)) return INT_MIN;
+    return days_of(&o, &now);
+}
+
+// `days` as days_of() gave it; INT_MIN is "no answer" and is never in window.
+static bool window_of(const occasion_t *op, int days)
+{
+    const occasion_t o = *op;
     if (days == INT_MIN) return false;
     int over = (int)o.span_days + (int)o.trail_days;
     // Unbounded AHEAD: the trip, and anything else that wants to speak all year.
@@ -294,16 +317,20 @@ bool occ_in_window(int i)
     return days >= -over && days <= (int)o.lead_days;
 }
 
+bool occ_in_window(int i)
+{
+    occasion_t o;
+    if (!occ_effective_get(i, &o)) return false;
+    return window_of(&o, occ_days_remaining(i));
+}
+
 // Phase and day-of both answer from `days`, which counts to the START. So
 // during is days in [-span, 0], and the tail begins one day past the end -
 // not one day past the start, which is the bug this whole field exists to
 // make unrepresentable.
-occ_phase_t occ_phase(int i)
+static occ_phase_t phase_of(const occasion_t *op, int days)
 {
-    occasion_t o;
-    if (!occ_effective_get(i, &o)) return OCC_DONE;
-
-    int days = occ_days_remaining(i);
+    const occasion_t o = *op;
     if (days == INT_MIN) return OCC_DONE;      // no clock: say nothing
 
     int span  = (int)o.span_days;
@@ -316,6 +343,13 @@ occ_phase_t occ_phase(int i)
     return OCC_DONE;
 }
 
+occ_phase_t occ_phase(int i)
+{
+    occasion_t o;
+    if (!occ_effective_get(i, &o)) return OCC_DONE;
+    return phase_of(&o, occ_days_remaining(i));
+}
+
 int occ_day_of(int i)
 {
     if (occ_phase(i) != OCC_DURING) return 0;
@@ -324,7 +358,11 @@ int occ_day_of(int i)
     return 1 - days;                           // days 0 -> day 1, -2 -> day 3
 }
 
-int occ_active(void)
+static int each(occ_each_fn fn, void *ctx, bool with_cues);
+
+// The original, slot-at-a-time. Kept as the fallback for when occ_each() cannot
+// get its index (out of memory), so the device still answers - slowly.
+static int occ_active_slow(void)
 {
     int best = -1, best_days = INT_MAX;
 
@@ -353,6 +391,8 @@ int occ_active(void)
     return best;
 }
 
+int occ_active(void) { return each(NULL, NULL, false); }
+
 // Read one subscription record by its slot. Separate from occ_effective_get()
 // because the slot search below has to read candidates WITHOUT applying the
 // shadow rule - a shadowed record still occupies its slot, and skipping it
@@ -373,25 +413,9 @@ static bool sub_get_raw(int slot, occasion_t *out)
 
     nvs_handle_t h;
     if (nvs_open(NS_SUB, NVS_READONLY, &h) != ESP_OK) return false;
-
-    uint8_t buf[OCC_READ_MAX];
-    size_t  sz = sizeof(buf);
-    char key[8];
-    slot_key(slot - OCC_USER_MAX, key);
-    esp_err_t rc = nvs_get_blob(h, key, buf, &sz);
+    bool ok = read_rec(h, slot - OCC_USER_MAX, out);
     nvs_close(h);
-    if (rc != ESP_OK || sz == 0) return false;
-
-    memset(out, 0, sizeof(*out));
-    memcpy(out, buf, (sz < sizeof(*out)) ? sz : sizeof(*out));
-    out->id[OCC_ID_LEN - 1]       = '\0';
-    out->label[OCC_LABEL_LEN - 1] = '\0';
-    out->icon[OCC_ICON_LEN - 1]   = '\0';
-    out->theme[THEME_ID_LEN - 1]  = '\0';
-    out->owner[PERSON_ID_LEN - 1]   = '\0';   // all three are walked with strlen
-    out->owners[OCC_OWNERS_LEN - 1] = '\0';   // downstream, so an unterminated one
-    out->group[PERSON_ID_LEN - 1]   = '\0';   // runs off the end of the record
-    return valid(out);
+    return ok;
 }
 
 int occ_sub_slot(uint8_t feed_num, const char *id, bool create)
@@ -532,27 +556,7 @@ bool occ_effective_get(int slot, occasion_t *out)
     if (!out || slot < 0 || slot >= OCC_SLOT_MAX) return false;
     if (slot < OCC_USER_MAX) return occ_get(slot, out);
 
-    nvs_handle_t h;
-    if (nvs_open(NS_SUB, NVS_READONLY, &h) != ESP_OK) return false;
-
-    uint8_t buf[OCC_READ_MAX];
-    size_t  sz = sizeof(buf);
-    char key[8];
-    slot_key(slot - OCC_USER_MAX, key);
-    esp_err_t rc = nvs_get_blob(h, key, buf, &sz);
-    nvs_close(h);
-    if (rc != ESP_OK || sz == 0) return false;
-
-    memset(out, 0, sizeof(*out));
-    memcpy(out, buf, (sz < sizeof(*out)) ? sz : sizeof(*out));
-    out->id[OCC_ID_LEN - 1]       = '\0';
-    out->label[OCC_LABEL_LEN - 1] = '\0';
-    out->icon[OCC_ICON_LEN - 1]   = '\0';
-    out->theme[THEME_ID_LEN - 1]  = '\0';
-    out->owner[PERSON_ID_LEN - 1]   = '\0';   // all three are walked with strlen
-    out->owners[OCC_OWNERS_LEN - 1] = '\0';   // downstream, so an unterminated one
-    out->group[PERSON_ID_LEN - 1]   = '\0';   // runs off the end of the record
-    if (!valid(out)) return false;
+    if (!sub_get_raw(slot, out)) return false;
 
     // SHADOWED: the owner already has an occasion with this id, so theirs is
     // the one that exists. Without this a household that typed in Christmas and
@@ -882,4 +886,171 @@ void occ_migration_selftest(int *pass, int *total)
     }
 
     occ_clear(slot);
+}
+
+// ---------------------------------------------------------------------------
+// The whole calendar in one pass - see occasions.h.
+//
+// Two passes over the slots with every namespace held open. The first reads
+// what the shadow rule needs (id, feed number, priority) into a small index; the
+// second reads each record again, decides shadowing from the index rather than
+// from 64 more reads, and works out the dates from one look at the clock. The
+// rules are occ_effective_get()'s, restated over the index - test_occlist.c
+// compares the two slot by slot on every date it can think of.
+//
+// The index is about 1.2 KB and comes from the heap, not the stack: this runs in
+// the web server's task and on the tap path. If it cannot be had, the answer
+// comes from the per-slot functions instead - correct, and as slow as before.
+// ---------------------------------------------------------------------------
+typedef struct {
+    bool    raw;                 // a valid record is stored here
+    uint8_t feed_num, feed_prio;
+    char    id[OCC_ID_LEN];
+} occ_ix_t;
+
+static bool ix_read(int slot, nvs_handle_t hu, bool hu_ok,
+                    nvs_handle_t hs, bool hs_ok, occasion_t *o)
+{
+    if (slot == OCC_TRIP) return trip_as_occasion(o);
+    if (slot < OCC_USER_MAX) return hu_ok && read_rec(hu, slot, o);
+    return hs_ok && read_rec(hs, slot - OCC_USER_MAX, o);
+}
+
+// occ_effective_get()'s two shadow rules, over the index.
+static bool ix_shadowed(const occ_ix_t *ix, int slot)
+{
+    if (slot < OCC_USER_MAX) return false;
+    const occ_ix_t *me = &ix[slot];
+    for (int u = 0; u < OCC_USER_MAX; u++)
+        if (ix[u].raw && strcmp(ix[u].id, me->id) == 0) return true;
+    for (int s = OCC_USER_MAX; s < OCC_SLOT_MAX; s++) {
+        if (s == slot || !ix[s].raw) continue;
+        if (strcmp(ix[s].id, me->id) != 0) continue;
+        if (ix[s].feed_prio > me->feed_prio) return true;
+        if (ix[s].feed_prio == me->feed_prio && ix[s].feed_num < me->feed_num) return true;
+    }
+    return false;
+}
+
+static int each_slow(occ_each_fn fn, void *ctx, bool with_cues)
+{
+    if (!fn) return occ_active_slow();
+    for (int slot = 0; slot < OCC_SLOT_MAX; slot++) {
+        occ_view_t v;
+        memset(&v, 0, sizeof(v));
+        if (!occ_raw_any(slot, &v.o)) continue;
+        occasion_t eff;
+        v.shadowed  = (slot >= OCC_USER_MAX) && !occ_effective_get(slot, &eff);
+        v.days      = occ_days_remaining(slot);
+        v.phase     = occ_phase(slot);
+        v.in_window = occ_in_window(slot);
+        v.day_of    = occ_day_of(slot);
+        if (with_cues && slot >= OCC_USER_MAX) occ_cues_get(slot, v.cues, sizeof(v.cues));
+        fn(slot, &v, ctx);
+    }
+    return occ_active_slow();
+}
+
+static int each(occ_each_fn fn, void *ctx, bool with_cues)
+{
+    occ_ix_t *ix = calloc(OCC_SLOT_MAX, sizeof(*ix));
+    if (!ix) {
+        ESP_LOGW(TAG, "no memory for the occasion index; reading slot by slot");
+        return each_slow(fn, ctx, with_cues);
+    }
+
+    nvs_handle_t hu = 0, hs = 0, hq = 0;
+    bool hu_ok = nvs_open(NS,     NVS_READONLY, &hu) == ESP_OK;
+    bool hs_ok = nvs_open(NS_SUB, NVS_READONLY, &hs) == ESP_OK;
+    bool hq_ok = false;
+
+    occ_view_t *v = calloc(1, sizeof(*v));   // ~360 bytes; not on a busy stack
+    if (!v) {
+        if (hu_ok) nvs_close(hu);
+        if (hs_ok) nvs_close(hs);
+        free(ix);
+        return each_slow(fn, ctx, with_cues);
+    }
+
+    // Pass 1: what the shadow rule needs.
+    for (int slot = 0; slot < OCC_SLOT_MAX; slot++) {
+        if (!ix_read(slot, hu, hu_ok, hs, hs_ok, &v->o)) continue;
+        ix[slot].raw       = true;
+        ix[slot].feed_num  = v->o.feed_num;
+        ix[slot].feed_prio = v->o.feed_prio;
+        memcpy(ix[slot].id, v->o.id, OCC_ID_LEN);
+    }
+
+    if (fn && with_cues) hq_ok = nvs_open(NS_CUES, NVS_READONLY, &hq) == ESP_OK;
+
+    struct tm now;
+    bool clock = ntp_localtime(&now);
+    int best = -1, best_days = INT_MAX;
+
+    // Pass 2: each record, with what is derived from it.
+    for (int slot = 0; slot < OCC_SLOT_MAX; slot++) {
+        if (!ix[slot].raw) continue;
+        memset(v, 0, sizeof(*v));
+        if (!ix_read(slot, hu, hu_ok, hs, hs_ok, &v->o)) continue;
+
+        v->shadowed = ix_shadowed(ix, slot);
+        if (v->shadowed || !clock) {
+            // What the per-slot functions answer for a slot that does not
+            // speak, or a device that does not know the date.
+            v->days = INT_MIN; v->phase = OCC_DONE; v->in_window = false; v->day_of = 0;
+        } else {
+            v->days      = days_of(&v->o, &now);
+            v->phase     = phase_of(&v->o, v->days);
+            v->in_window = window_of(&v->o, v->days);
+            v->day_of    = (v->phase == OCC_DURING) ? 1 - v->days : 0;
+        }
+
+        // occ_active()'s contest, unchanged: enabled, not switched off, in its
+        // window, nearest on absolute distance; the lower slot wins a tie.
+        if (!v->shadowed && (v->o.flags & OCC_F_ENABLED) && !(v->o.flags & OCC_F_USER_OFF) &&
+            v->in_window && v->days != INT_MIN) {
+            int rank = (v->days < 0) ? -v->days : v->days;
+            if (rank < best_days) { best_days = rank; best = slot; }
+        }
+
+        if (!fn) continue;
+        if (hq_ok && slot >= OCC_USER_MAX) {
+            char key[8];
+            slot_key(slot - OCC_USER_MAX, key);
+            size_t len = sizeof(v->cues);
+            if (nvs_get_str(hq, key, v->cues, &len) != ESP_OK) v->cues[0] = '\0';
+        }
+        fn(slot, v, ctx);
+    }
+
+    if (hu_ok) nvs_close(hu);
+    if (hs_ok) nvs_close(hs);
+    if (hq_ok) nvs_close(hq);
+    free(v);
+    free(ix);
+    return best;
+}
+
+int occ_each(occ_each_fn fn, void *ctx) { return each(fn, ctx, true); }
+
+// The tap's view: each() without the cue records, kept per slot.
+static void snap_one(int slot, const occ_view_t *v, void *ctx)
+{
+    occ_snap_t *out = ctx;
+    if (slot < 0 || slot >= OCC_SLOT_MAX || v->shadowed) return;
+    out[slot].live      = true;
+    out[slot].o         = v->o;
+    out[slot].days      = v->days;
+    out[slot].in_window = v->in_window;
+}
+
+int occ_snapshot(occ_snap_t *out)
+{
+    if (!out) return 0;
+    memset(out, 0, OCC_SLOT_MAX * sizeof(*out));
+    for (int i = 0; i < OCC_SLOT_MAX; i++) out[i].days = INT_MIN;
+    each(snap_one, out, false);
+    int live = 0;
+    for (int i = 0; i < OCC_SLOT_MAX; i++) live += out[i].live;
+    return live;
 }

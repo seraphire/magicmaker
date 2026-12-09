@@ -2616,12 +2616,14 @@ static esp_err_t api_sound_post(httpd_req_t *req)
 
     if (!ok) {
         unlink(path);                         // never leave a half file behind:
+        audio_fs_changed();
                                               // a truncated clip would be found
                                               // by discovery and played
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "upload failed or not audio");
         return ESP_OK;
     }
 
+    audio_fs_changed();                       // the clip folders' memory too
     sounds_init();                            // rescan so it appears in the list
                                               // straight away, no reboot
     ESP_LOGI(TAG, "sound uploaded: %s (%d bytes)", name, total);
@@ -2668,6 +2670,7 @@ static esp_err_t api_sound_delete(httpd_req_t *req)
         else        snprintf(path, sizeof(path), "/spiffs/%s%s", stem, exts[i]);
         if (unlink(path) == 0) gone = true;
     }
+    audio_fs_changed();
 
     sounds_init();                            // rescan so the list follows at once
     ESP_LOGI(TAG, "sound delete %s: %s", name, gone ? "removed" : "not found");
@@ -2767,6 +2770,7 @@ static void name_mkdir_p(const char *dir)
     for (char *s = tmp + sizeof("/spiffs"); *s; s++)
         if (*s == '/') { *s = '\0'; mkdir(tmp, 0777); *s = '/'; }
     mkdir(tmp, 0777);
+    audio_fs_changed();
 }
 
 // Which id does this person, in this form, get recorded under? NULL on
@@ -2913,8 +2917,10 @@ static esp_err_t api_name_post(httpd_req_t *req)
     if (!myname_path(voice, id, take, kind == MYNAME_WAV ? ".wav" : ".mp3", final, sizeof(final)) ||
         rename(tmp, final) != 0) {
         unlink(tmp);
+        audio_fs_changed();
         return name_fail(req, "500 Internal Server Error", "could not file the recording");
     }
+    audio_fs_changed();                       // a new take is in a name folder
     ESP_LOGI(TAG, "name recorded: %s (%d bytes)", final, total);
 
     cJSON *root = cJSON_CreateObject();
@@ -3891,6 +3897,7 @@ static void storage_remove_v1(void)
         ok = v1_rm_tree("/spiffs/Program", 0, V1_WITNESS_NAME, &f, &b)
           && v1_rm_tree("/spiffs/Program", 0, NULL, &f, &b);
     }
+    audio_fs_changed();                               // whatever was removed, ok or not
     assets_heavy_unlock();
     s_sz.ready = false;
     s_st.last_ok = ok;
@@ -4103,7 +4110,8 @@ static esp_err_t api_storage_post(httpd_req_t *req)
 // check the 6 h schedule runs.
 static const char *check_name(uint8_t w)
 {
-    return (w & APP_CHECK_FIRMWARE) ? "firmware" : (w & APP_CHECK_PACKS) ? "packs" : "";
+    return (w & APP_CHECK_FIRMWARE) ? "firmware" : (w & APP_CHECK_PACKS) ? "packs" :
+           (w & APP_CHECK_FEEDS) ? "feeds" : "";
 }
 
 // GET /api/check -> {"busy","what","stage","secs","last":{"what","ok","msg"}}
@@ -4130,7 +4138,7 @@ static esp_err_t api_check_get(httpd_req_t *req)
     return send_json(req, j);
 }
 
-// POST /api/check  (form: what=packs|firmware) -> {"ok":true}, or an error:
+// POST /api/check  (form: what=packs|firmware|feeds) -> {"ok":true}, or an error:
 //   409 already checking / still starting up, 503 no Wi-Fi.
 static esp_err_t api_check_post(httpd_req_t *req)
 {
@@ -4142,8 +4150,9 @@ static esp_err_t api_check_post(httpd_req_t *req)
     if (fs_form(body, "what", what, sizeof(what)) > 0) {
         if      (strcmp(what, "packs") == 0)    w = APP_CHECK_PACKS;
         else if (strcmp(what, "firmware") == 0) w = APP_CHECK_FIRMWARE;
+        else if (strcmp(what, "feeds") == 0)    w = APP_CHECK_FEEDS;
     }
-    if (!w) return fs_fail(req, "400 Bad Request", "what must be packs or firmware");
+    if (!w) return fs_fail(req, "400 Bad Request", "what must be packs, firmware or feeds");
     switch (app_check_request(w)) {
     case APP_CHECK_OK: break;
     case APP_CHECK_ERR_OFFLINE:
@@ -4624,8 +4633,13 @@ static void occ_flags_json(cJSON *j, uint8_t flags)
 // whether its date is going to be rewritten under you, and which switch turns
 // it off - and a page that had to know OCC_USER_MAX to tell them apart would
 // get it wrong the first time that constant moved. It has moved once already.
-static void occ_slot_json(cJSON *j, int slot, const occasion_t *o)
+//
+// From an occ_view_t: the record and everything derived from it, worked out
+// once. The list gets its views from occ_each() (one pass over the calendar);
+// the single-slot GET builds one from the per-slot functions below.
+static void occ_view_json(cJSON *j, int slot, const occ_view_t *v)
 {
+    const occasion_t *o = &v->o;
     cJSON_AddNumberToObject(j, "slot", slot);
     cJSON_AddStringToObject(j, "table",
                             (slot == OCC_TRIP)      ? "trip" :
@@ -4642,8 +4656,7 @@ static void occ_slot_json(cJSON *j, int slot, const occasion_t *o)
 
     // The calendar-linked cue packs this occasion names, in the feed's order
     // (earlier wins). Always present; only a subscription slot can carry any.
-    char cues[CUEPACK_STORE_MAX] = "";
-    if (slot >= OCC_USER_MAX) occ_cues_get(slot, cues, sizeof(cues));
+    const char *cues = v->cues;
     // The stored value carries the cue window in front of the slugs, so it is
     // split here rather than handed to a page that would render "0,0|horns".
     int cue_lead, cue_trail;
@@ -4666,16 +4679,15 @@ static void occ_slot_json(cJSON *j, int slot, const occasion_t *o)
     // appcfg on every read, so there is one writer for it and this is not it.
     cJSON_AddBoolToObject(j, "editable", slot != OCC_TRIP);
 
-    occ_phase_t ph = occ_phase(slot);
+    occ_phase_t ph = v->phase;
     cJSON_AddStringToObject(j, "phase", occ_phase_name(ph));
-    cJSON_AddBoolToObject(j, "in_window", occ_in_window(slot));
-    if (ph == OCC_DURING) cJSON_AddNumberToObject(j, "day_of", occ_day_of(slot));
+    cJSON_AddBoolToObject(j, "in_window", v->in_window);
+    if (ph == OCC_DURING) cJSON_AddNumberToObject(j, "day_of", v->day_of);
 
     // Omitted rather than sent as INT_MIN when the clock is not set or the slot
     // cannot answer. A page can then say "the reader does not know the date"
     // instead of rendering -2147483648 days.
-    int days = occ_days_remaining(slot);
-    if (days != INT_MIN) cJSON_AddNumberToObject(j, "days", days);
+    if (v->days != INT_MIN) cJSON_AddNumberToObject(j, "days", v->days);
 
     // Is today one of this occasion's special days, and has anybody heard it?
     // "owed" is what the ring is sparkling for; "heard" is the same day after
@@ -4693,10 +4705,31 @@ static void occ_slot_json(cJSON *j, int slot, const occasion_t *o)
     // hidden, for the reason occ_raw_sub() is documented with - a listing that
     // dropped it would make the collision impossible to explain, and the page
     // is the only place anybody would ever see the explanation.
-    if (slot >= OCC_USER_MAX) {
-        occasion_t eff;
-        cJSON_AddBoolToObject(j, "shadowed", !occ_effective_get(slot, &eff));
-    }
+    if (slot >= OCC_USER_MAX) cJSON_AddBoolToObject(j, "shadowed", v->shadowed);
+}
+
+// One slot on its own, through the per-slot functions. Cheap enough for one.
+static void occ_slot_json(cJSON *j, int slot, const occasion_t *o)
+{
+    occ_view_t *v = calloc(1, sizeof(*v));
+    if (!v) return;
+    v->o = *o;
+    occasion_t eff;
+    v->shadowed  = (slot >= OCC_USER_MAX) && !occ_effective_get(slot, &eff);
+    v->days      = occ_days_remaining(slot);
+    v->phase     = occ_phase(slot);
+    v->in_window = occ_in_window(slot);
+    v->day_of    = occ_day_of(slot);
+    if (slot >= OCC_USER_MAX) occ_cues_get(slot, v->cues, sizeof(v->cues));
+    occ_view_json(j, slot, v);
+    free(v);
+}
+
+static void occ_list_add(int slot, const occ_view_t *v, void *ctx)
+{
+    cJSON *j = cJSON_CreateObject();
+    occ_view_json(j, slot, v);
+    cJSON_AddItemToArray((cJSON *)ctx, j);
 }
 
 // GET /api/occasions -> { occasions:[...], user_max, slot_max, active, ... }
@@ -4713,13 +4746,11 @@ static esp_err_t api_occasions_get(httpd_req_t *req)
     // Slot 0 is included, flagged, and not editable here. Leaving it out of the
     // one list called "occasions" is how the console's listing ended up being
     // the only place the household's whole calendar ever appeared at once.
-    for (int slot = 0; slot < OCC_SLOT_MAX; slot++) {
-        occasion_t o;
-        if (!occ_raw_any(slot, &o)) continue;
-        cJSON *j = cJSON_CreateObject();
-        occ_slot_json(j, slot, &o);
-        cJSON_AddItemToArray(arr, j);
-    }
+    //
+    // One pass (occ_each), which also answers `active` below. Asking the
+    // per-slot functions about every slot read the calendar thousands of times
+    // and took over a second on the bench.
+    int active = occ_each(occ_list_add, arr);
 
     // The device's "today" (a dev date moves it), so the Occasions page can
     // draw from this one answer. It used to wait on GET /api/time for this one
@@ -4746,7 +4777,7 @@ static esp_err_t api_occasions_get(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "people_feed", FEED_PEOPLE);
     // Which one would speak right now. Derived on this call like everything
     // else about phase; -1 ("nothing is in window") is a normal answer.
-    cJSON_AddNumberToObject(root, "active", occ_active());
+    cJSON_AddNumberToObject(root, "active", active);
     return send_json(req, root);
 }
 

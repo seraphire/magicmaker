@@ -519,12 +519,12 @@ bool wifi_connect_sta(const char *ssid, const char *pass, int timeout_ms)
     s_started = true;
 
 #if WIFI_DIAG_NO_POWERSAVE
-    // DIAGNOSTIC (see config.h): the modem stays awake. Rules power-save out as
-    // a cause of dropped handshakes while we chase the hotspot failures; costs
-    // idle current on a mains-powered device, which is why it is a switch and
-    // not a decision.
-    esp_wifi_set_ps(WIFI_PS_NONE);
-    ESP_LOGW(TAG, "power save DISABLED (diagnostic build)");
+    // The modem stays awake (see config.h for why: a dozing modem misses the
+    // ACKs a page reply waits on, and the page stalls for a retransmit). Costs
+    // idle current on a mains-powered device, which is why it is a switch.
+    esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps != ESP_OK) ESP_LOGW(TAG, "could not turn power save off: %s", esp_err_to_name(ps));
+    else              ESP_LOGI(TAG, "Wi-Fi power save off (mains powered)");
 #endif
 
     log_sta_config(&wc);

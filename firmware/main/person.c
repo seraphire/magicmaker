@@ -104,7 +104,14 @@ static void birthday_lead_migrate(void)
 
 void person_init(void)
 {
-    // NVS is the index, so there is nothing to build - only the one-time pass.
+    // NVS is the index, so there is nothing to build. The one-time pass is NOT
+    // here any more: this runs before the new image is confirmed, and a write
+    // made now survives a rollback the app does not (upgrade-staging.md 3.4).
+    // It moved to person_migrate(), which main.c calls from on_confirmed.
+}
+
+void person_migrate(void)
+{
     birthday_lead_migrate();
 }
 

@@ -73,7 +73,13 @@ typedef struct {
     char    aliases[PERSON_ALIAS_LEN];
 } person_t;
 
-void person_init(void);
+void person_init(void);     // safe before the image is confirmed: writes nothing
+
+// The one-time data passes (birthdays off the old 21-day lead). Writes NVS, so
+// call it only once the running image is confirmed - main.c's on_confirmed
+// hook - never at boot beside person_init(). Idempotent: each pass runs once
+// ever, behind its own flag.
+void person_migrate(void);
 
 // Look one up by id. False if nobody by that id is recorded.
 bool person_get(const char *id, person_t *out);

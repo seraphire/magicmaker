@@ -495,6 +495,50 @@ int  occ_active(void);
 // How many slots hold something (including the trip when it's enabled).
 int  occ_count(void);
 
+// THE WHOLE CALENDAR IN ONE PASS, for a caller that wants every slot at once -
+// the Occasions page (GET /api/occasions) and occ_active().
+//
+// Asking the per-slot functions above about all 64 slots is correct and slow:
+// each of them re-reads the record, and every read of a subscription re-reads
+// all 64 slots to apply the shadow rule. The page used to cost thousands of NVS
+// opens and over a second on the bench. This opens each namespace once, reads
+// each record at most twice, and gives the same answers - test_occlist.c holds
+// it to that, slot by slot, against the per-slot functions.
+//
+// `fn` is called for every slot holding a record, in slot order, INCLUDING a
+// shadowed one (raw, the way the listing wants it: a record the editor cannot
+// see is one it cannot un-shadow). For a shadowed record the derived fields
+// read the way the per-slot functions answer it: days INT_MIN, OCC_DONE, out
+// of the window. `fn` may be NULL. Returns what occ_active() returns.
+// What occ_cues_get() reads into; the stored value is CUEPACK_STORE_MAX (138).
+#define OCC_CUES_READ_MAX 160
+
+typedef struct {
+    occasion_t  o;                       // the record, raw
+    bool        shadowed;                // never true below OCC_USER_MAX
+    int         days;                    // occ_days_remaining(); INT_MIN = unknown
+    occ_phase_t phase;                   // occ_phase()
+    bool        in_window;               // occ_in_window()
+    int         day_of;                  // occ_day_of()
+    char        cues[OCC_CUES_READ_MAX]; // occ_cues_get(); "" when none
+} occ_view_t;
+typedef void (*occ_each_fn)(int slot, const occ_view_t *v, void *ctx);
+int  occ_each(occ_each_fn fn, void *ctx);
+
+// What a tap needs about every slot, in one pass: for each slot, `live` is
+// whether occ_effective_get() would succeed (stored, and not shadowed), and if
+// so its record, occ_days_remaining() and occ_in_window(). Asking those per
+// slot re-reads the calendar each time (the shadow rule scans all 64 slots),
+// which made a tap take ~3 s. `out` must hold OCC_SLOT_MAX entries. Returns
+// how many are live.
+typedef struct {
+    bool       live;
+    bool       in_window;
+    int        days;          // INT_MIN: no clock, or no answer
+    occasion_t o;
+} occ_snap_t;
+int  occ_snapshot(occ_snap_t *out);
+
 // Days since 1970-01-01 for a civil date (Hinnant's algorithm). No mktime, so
 // no DST pitfalls - just a serial day number, and subtracting two of them counts
 // calendar days. Exported because the window check and the spoken phrase need

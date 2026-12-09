@@ -68,6 +68,42 @@ bool audio_variant_path(const char *logical, uint8_t variant, char *out, size_t 
 // Returns the variant number chosen, or -1 if the family is empty.
 int audio_pick_variant(const char *logical, uint8_t avoid, char *out, size_t out_sz);
 
+// --- the folder memory (audiovar.c) -------------------------------------------
+// audio_variants() keeps each folder's audio stems after reading it, because
+// reading a 77-file pack folder costs ~0.4 s on this LittleFS and a spoken
+// sentence asked for it twice per clip (Ben, 9 Dec 2026: a 3 s tap). Bounded:
+// AUDIO_VC_SLOTS folders, AUDIO_VC_BUDGET bytes in all, and a folder bigger than
+// AUDIO_VC_ENTRY_MAX is simply read every time, as before.
+#define AUDIO_VC_SLOTS      8
+#define AUDIO_VC_BUDGET     6144
+#define AUDIO_VC_ENTRY_MAX  3072
+
+// EVERY write to storage calls this once it is done - create, write, rename,
+// delete, mkdir, rmdir - so no folder is answered from before it. It is cheap
+// (a counter, and freeing at most eight buffers). The hooked paths:
+//   assets.c   pack sync: file write + rename, tombstone/restore, prune, mkdir
+//   binflag.c  bin, restore, purge, empty, flags file
+//   portal.c   file upload and delete, name upload, mkdir, 1.5.0 removal
+//   countdown.c the selftest's touch/remove of name clips
+// Not hooked, because they never write inside an audio folder: taplog.c,
+// remote_audit.c, netdiag.c, instrec.c (installed.json).
+void audio_fs_changed(void);
+
+// Drop one folder's memory - given a clip's path or the folder itself. The
+// player calls it when a clip it was handed cannot be found or opened.
+void audio_forget_dir(const char *path_or_dir);
+
+typedef struct {
+    uint32_t hits, reads, evictions, too_big, invalidations, forgets, stale;
+    size_t   bytes;        // heap held right now
+    int      entries;      // folders held right now
+    uint32_t generation;
+} audio_vc_stats_t;
+void audio_vc_stats(audio_vc_stats_t *out);
+void audio_vc_reset_stats(void);
+// Off = every lookup reads storage, as before the memory existed (tests compare).
+void audio_vc_enable(bool on);
+
 // True from the moment audio_play() is called until the file finishes.
 bool audio_is_playing(void);
 

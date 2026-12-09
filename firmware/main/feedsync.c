@@ -21,6 +21,7 @@
 #include "telemetry.h"
 #include "cuepack.h"      // an occasion's "cues"
 #include "sounds.h"       // sounds_occasions_mark_dirty
+#include "feedid.h"       // whose calendar is this - the first-load id rule
 
 static const char *TAG = "feedsync";
 
@@ -786,6 +787,18 @@ static void apply_people(const cJSON *arr, const feed_t *f, fsync_report_t *rep)
 
 // --- one refresh ------------------------------------------------------------
 
+// Has this subscription written any occasion yet? Its version is claimed only
+// on a clean run, so a first run that could not place everything leaves the
+// version empty with records already on flash - those count.
+static bool feed_has_records(uint8_t num)
+{
+    for (int slot = OCC_USER_MAX; slot < OCC_SLOT_MAX; slot++) {
+        occasion_t o;
+        if (occ_raw_sub(slot, &o) && o.feed_num == num) return true;
+    }
+    return false;
+}
+
 fsync_t feedsync_refresh(uint8_t num, bool force, fsync_report_t *rep)
 {
     fsync_report_t local;
@@ -861,8 +874,36 @@ fsync_t feedsync_refresh(uint8_t num, bool force, fsync_report_t *rep)
     // adopting it would relabel every occasion feed `num` ever placed while
     // keeping their slots and, with them, every band's day marks. Refuse, and
     // say which is which, because the two ids are the whole of the diagnosis.
+    //
+    // UNTIL IT HAS PLACED SOMETHING, THOUGH, the id is only what a person typed
+    // into the Subscribe form, and refusing then is what made subscribing depend
+    // on guessing the publisher's id exactly (Ben, 7 Dec 2026). So a first load
+    // adopts the document's id; feedid.c holds the rule and its host test.
     const char *doc_id = fo ? json_str(fo, "id") : NULL;
-    if (doc_id && f.id[0] && strcmp(doc_id, f.id) != 0) {
+    feed_t other;
+    bool placed = f.version[0] != '\0' || feed_has_records(num);
+    bool taken  = doc_id && feeds_by_id(doc_id, &other) && other.num != num;
+    switch (feedid_decide(doc_id, f.id, placed, taken, sizeof(f.id))) {
+    case FEEDID_SAME:
+        break;
+    case FEEDID_ADOPT:
+        ESP_LOGI(TAG, "feed %u: first load - subscribed as '%s', the calendar calls "
+                      "itself '%s'; adopting its id", num, f.id, doc_id);
+        snprintf(f.id, sizeof(f.id), "%s", doc_id);
+        break;
+    case FEEDID_TAKEN:
+        ESP_LOGW(TAG, "feed %u: %s publishes '%s', which feed %u already follows",
+                 num, f.url, doc_id, other.num);
+        cJSON_Delete(root);
+        feeds_set(&f);
+        return done(rep, FSYNC_REFUSED, "already following this calendar");
+    case FEEDID_BAD:
+        ESP_LOGW(TAG, "feed %u: document id is not a usable id - refusing", num);
+        cJSON_Delete(root);
+        feeds_set(&f);
+        return done(rep, FSYNC_REFUSED, "document has an unusable feed id");
+    case FEEDID_REFUSE:
+    default:
         ESP_LOGE(TAG, "feed %u is subscribed as '%s' but %s now publishes '%s' - "
                       "refusing", num, f.id, f.url, doc_id);
         cJSON_Delete(root);

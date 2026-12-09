@@ -163,16 +163,19 @@ void assets_pack_version(char *out, size_t sz);
 // every time it is asked for, from three facts that cannot disagree with the
 // tree they describe:
 //
-//   bit 0   layout 1   v1's tree (flat cd/ + Program/). Witness: the FILE at
-//                      ASSETS_LAYOUT1_WITNESS - v1's PROMPT_START, a hard-coded
-//                      path the old app cannot run without and not a pooled
-//                      id, so its absence is unambiguous. A bare Program/
+//   bit 0   layout 1   v1's tree (flat cd/ + Program/). Witness: the FILE
+//                      Program/start-mode (.wav or .mp3) - v1's PROMPT_START, a
+//                      hard-coded path the old app cannot run without and not a
+//                      pooled id, so its absence is unambiguous. A bare Program/
 //                      directory is not evidence: nothing ever creates or
 //                      removes one, so it would be a latch, not a probe.
-//   bit 1   layout 2   v2's tree (sys/ + pak/<n>/ + my/). Asserted by THIS
-//                      image via STORAGE_LAYOUT, because a build knows what its
-//                      flashed storage carries - never by probing sys/, which
-//                      ships in the image and would be a constant.
+//   bit 1   layout 2   v2's tree (sys/ + pak/<n>/ + my/). Witness: the FILE
+//                      sys/prompt/start-mode (.mp3 or .wav), which the storage
+//                      image and the system pack both carry. NOT asserted from
+//                      STORAGE_LAYOUT: a unit that took V2 over the air (the
+//                      gift) got a new APP and kept its old storage, so what
+//                      this build's image holds says nothing about its flash.
+//                      Until the pre-load lands sys/, the bit is honestly off.
 //   bit n   layout n+1 whatever the last CLEAN pack run claimed, via "layout"
 //                      beside "version" in its manifest. Absent is no claim.
 //
@@ -181,7 +184,8 @@ void assets_pack_version(char *out, size_t sz);
 // includes and all, and by nothing else - so it can only ever say "complete"
 // after complete is already true. A pack that half-landed leaves the previous
 // receipt exactly where it was.
-#define ASSETS_LAYOUT1_WITNESS  "/spiffs/Program/start-mode.wav"
+#define ASSETS_LAYOUT1_WITNESS  "/spiffs/Program/start-mode"      // + .wav or .mp3
+#define ASSETS_LAYOUT2_WITNESS  "/spiffs/sys/prompt/start-mode"   // + .mp3 or .wav
 #define ASSETS_LAYOUT_MAX       8                  // bits 0..7 of `layouts`
 #define ASSETS_LAYOUT_BIT(n)    (1u << ((n) - 1))
 

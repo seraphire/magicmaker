@@ -68,6 +68,8 @@ void app_media_mark_stale(void);
 // fetches or installs anything itself. See main.c for the details.
 #define APP_CHECK_PACKS     0x01   // audio pack (file by file) + every feed
 #define APP_CHECK_FIRMWARE  0x02   // the full scheduled check: manifest, firmware, pack
+#define APP_CHECK_FEEDS     0x04   // every subscribed feed, and nothing else: what the
+                                   // page asks for right after a new subscription
 enum {
     APP_CHECK_OK = 0,
     APP_CHECK_ERR_ARG,          // nothing valid asked for

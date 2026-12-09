@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS
         "main.c"
-        "audio.c"
+        "audio.c" "audiovar.c"
         "leds.c"
         "trigger.c"
         "pn532.c"
@@ -14,7 +14,7 @@ idf_component_register(
         "cli.c"
         "ntp.c"
         "ota.c"
-        "verscmp.c"
+        "verscmp.c" "feedid.c" "cdpress.c" "pulsenv.c"
         "webota.c"
         "assets.c"
         "countdown.c"

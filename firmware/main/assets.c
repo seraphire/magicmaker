@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "audio.h"        // audio_fs_changed() - the clip folders' memory
 #include "heapstat.h"
 #include <string.h>
 #include <strings.h>
@@ -137,6 +138,7 @@ static void ensure_parent_dirs(const char *fullpath)
     for (char *s = tmp + 1; *s; s++) {                     // skip the leading '/'
         if (*s == '/') { *s = '\0'; mkdir(tmp, 0777); *s = '/'; }
     }
+    audio_fs_changed();
 }
 
 static size_t fs_free_bytes(void)
@@ -590,7 +592,9 @@ static bool tomb_put(const char *rel)
     struct stat st;
     if (stat(live, &st) != 0) return false;            // already gone: nothing to do
     unlink(gone);                                      // an older tombstone of the same path
-    if (rename(live, gone) != 0) {
+    bool moved = rename(live, gone) == 0;
+    audio_fs_changed();                                // a clip just left its folder
+    if (!moved) {
         ESP_LOGW(TAG, "could not retire %s (errno %d)", rel, errno);
         return false;
     }
@@ -609,7 +613,9 @@ static bool tomb_take(const char *rel)
     struct stat st;
     if (stat(live, &st) == 0)  return false;           // present: not our business
     if (stat(gone, &st) != 0)  return false;           // no tombstone either
-    if (rename(gone, live) != 0) {
+    bool moved = rename(gone, live) == 0;
+    audio_fs_changed();                                // and this one came back
+    if (!moved) {
         ESP_LOGW(TAG, "could not restore %s (errno %d)", rel, errno);
         return false;
     }
@@ -734,6 +740,7 @@ static void tomb_reclaim_walk(const char *rel, int depth, size_t want, size_t *f
             strcmp(e->d_name + nlen - TOMB_EXT_LEN, TOMB_EXT) != 0) continue;
 
         if (unlink(childfull) == 0) {
+            audio_fs_changed();
             *freed += (size_t)st.st_size;
             ESP_LOGW(TAG, "reclaimed %s (%u B) - the flash needed the room",
                      child, (unsigned)st.st_size);
@@ -870,9 +877,11 @@ static int sync_one(const char *base_url, cJSON *entry, ir_table_t *installed, b
     ensure_parent_dirs(dst);
     if (download_verify(url, tmp, sha) != ESP_OK) return -1;
 
-    if (rename(tmp, dst) != 0) {                           // atomic replace on LittleFS
+    bool moved = rename(tmp, dst) == 0;                    // atomic replace on LittleFS
+    if (!moved) unlink(tmp);
+    audio_fs_changed();                                    // a new or replaced clip
+    if (!moved) {
         ESP_LOGE(TAG, "rename %s -> %s failed", tmp, dst);
-        unlink(tmp);
         return -1;
     }
     installed_set(installed, path, sha);
@@ -1097,6 +1106,20 @@ void assets_pack_version(char *out, size_t sz)
 // See assets.h for the three sources and why each is the one it is. Nothing
 // here is cached: the answer is rebuilt from the record and the filesystem on
 // every call, so it cannot outlive a sync, a reflash, or a deleted file.
+// A witness is a regular file at `stem` + ".wav" or ".mp3". Both, because the
+// audio path plays either (audio_resolve) and a tree may hold either.
+static bool witness_file(const char *stem)
+{
+    static const char *const ext[] = { ".wav", ".mp3" };
+    for (size_t i = 0; i < sizeof(ext) / sizeof(ext[0]); i++) {
+        char p[96];
+        snprintf(p, sizeof(p), "%s%s", stem, ext[i]);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) return true;
+    }
+    return false;
+}
+
 void assets_receipt(assets_receipt_t *out)
 {
     if (!out) return;
@@ -1112,17 +1135,17 @@ void assets_receipt(assets_receipt_t *out)
         out->layout = 0;
     }
 
-    // This image's own tree - a compile-time fact, never a probe.
-    unsigned m = ASSETS_LAYOUT_BIT(STORAGE_LAYOUT);
+    unsigned m = 0;
 
     // What the last clean run said it built.
     if (out->layout >= 1 && out->layout <= ASSETS_LAYOUT_MAX) m |= ASSETS_LAYOUT_BIT(out->layout);
 
-    // The old tree, by its one unambiguous witness - and a FILE, because a
-    // Program/ directory that a pack once wrote into and nothing ever removes
-    // would set this bit forever.
-    struct stat st;
-    if (stat(ASSETS_LAYOUT1_WITNESS, &st) == 0 && S_ISREG(st.st_mode)) m |= ASSETS_LAYOUT_BIT(1);
+    // Each tree by its one unambiguous witness, as a FILE: a directory that a
+    // pack once wrote into and nothing ever removes would set the bit forever.
+    // Layout 2 is probed too, not taken from STORAGE_LAYOUT - an OTA'd unit
+    // runs this image on storage it never flashed (see assets.h).
+    if (witness_file(ASSETS_LAYOUT1_WITNESS)) m |= ASSETS_LAYOUT_BIT(1);
+    if (witness_file(ASSETS_LAYOUT2_WITNESS)) m |= ASSETS_LAYOUT_BIT(2);
 
     out->layouts = m;
 }

@@ -24,6 +24,7 @@
 #include "cJSON.h"   // <set>/script.json - the day rules below
 #include "special.h" // the heard marker: what stops the sparkle
 #include "pending.h" // the sparkle itself, shared with needhelp
+#include "cdpress.h" // CD_STEP/CD_CAP, and how far-off dates climb (cd_chance)
 
 static const char *TAG = "countdown";
 
@@ -457,7 +458,9 @@ static bool selftest_touch(const char *path)
     FILE *f = fopen(path, "wb");
     if (!f) return false;
     fputs("x", f);
-    return fclose(f) == 0;
+    bool ok = fclose(f) == 0;
+    audio_fs_changed();
+    return ok;
 }
 
 // The clip search path, asserted as PATHS rather than as sounds. cd_logical()
@@ -536,6 +539,7 @@ void countdown_tier_selftest(int *pass, int *total)
         mkdir(dir, 0777);
         snprintf(dir,         sizeof(dir),         MY_DIR "pak/%s/name", slug_a);
         mkdir(dir, 0777);
+        audio_fs_changed();
         snprintf(shared,      sizeof(shared),      MY_DIR "name/%s.wav", id);
         snprintf(want_shared, sizeof(want_shared), MY_DIR "name/%s", id);
         snprintf(mine,        sizeof(mine),        "%s/%s.wav", dir, id);
@@ -556,6 +560,7 @@ void countdown_tier_selftest(int *pass, int *total)
 
         remove(mine);
         remove(shared);
+        audio_fs_changed();
         CHK("name: removed, nothing answers", !cd_name(id, p, sizeof(p)));
     } else {
         printf("  tier   name cases skipped - needs two installed packs\n");
@@ -2346,8 +2351,9 @@ int countdown_build(int days, int span, char paths[][CD_PATH_MAX], int max,
 // after playing, somebody who wanted to hear it again would have no way to get
 // it - which is the frustration this exists to remove. See
 // docs/audio-selection.md.
-#define CD_STEP         20      // added per tap the countdown didn't play
-#define CD_CAP          85      // never certain, so it keeps some surprise
+// CD_STEP (20 a tap) and CD_CAP (85) live in cdpress.h now, with the rule
+// that dates more than 90 days out climb by 5 and stop at 30 (Ben, 8 Dec
+// 2026) - cd_step() and cd_chance(), tested on the host in test_cdpress.c.
 #define CD_FIRST_TODAY  25      // this BAND hasn't heard it today
 #define CD_ALWAYS_BOOST 30      // the band's mode is "always"
 #define CHEEKY_STEP     25      // per consecutive tap of the SAME band
@@ -2804,13 +2810,21 @@ static void sparkle_sweep(long today)
     memset(state, 0, sizeof(state));
     snprintf(dir_was, sizeof(dir_was), "%s", s_setdir);
 
+    // One pass over the calendar, as the tap does (occ_snapshot). This sweep
+    // runs on the main task after a special is heard, so the per-slot reads
+    // it used to make also delayed the next tap.
+    occ_snap_t *snap = calloc(OCC_SLOT_MAX, sizeof(*snap));
+    if (!snap) return;               // try again on the next tick; s_spark_dirty stays set
+    occ_snapshot(snap);
+
     int owed = 0, heard = 0;
     for (int i = 0; i < OCC_SLOT_MAX; i++) {
-        if (!occ_effective_get(i, &oc))    continue;
+        if (!snap[i].live)                 continue;
+        oc = snap[i].o;
         if (!(oc.flags & OCC_F_ENABLED))   continue;
         if (oc.flags & OCC_F_USER_OFF)     continue;
-        if (!occ_in_window(i))             continue;
-        int d = occ_days_remaining(i);
+        if (!snap[i].in_window)            continue;
+        int d = snap[i].days;
         if (d == INT_MIN) continue;
 
         // An owners-only occasion still sparkles: the ring shows for everyone,
@@ -2833,6 +2847,7 @@ static void sparkle_sweep(long today)
         if (special_is_heard(i, span, rule)) { state[i] = 2; heard++; }
         else                                 { state[i] = 1; owed++;  }
     }
+    free(snap);
 
     // Put the table back where the tap path expects it. s_script_dir is cleared
     // rather than restored: the table now holds somebody else's set, and the
@@ -3058,20 +3073,20 @@ void countdown_sparkle_selftest(int *pass, int *total)
 // nudge is spent only on an occasion this band has not heard today. Passing it
 // down to the next unheard occasion instead would put the household scaling
 // straight back, one tap later.
-static int bonus_slot_for(uint8_t ckind, const char *cid, const char *tapper)
+static int bonus_slot_for(const occ_snap_t *snap, uint8_t ckind, const char *cid, const char *tapper)
 {
     int best = -1, best_rank = INT_MAX;
 
     for (int i = 0; i < OCC_SLOT_MAX; i++) {
-        occasion_t oc;
-        if (!occ_effective_get(i, &oc)) continue;
-        if (!(oc.flags & OCC_F_ENABLED)) continue;
-        if (oc.flags & OCC_F_USER_OFF)   continue;
-        if (!occ_in_window(i)) continue;
-        if (ckind == CARD_EVENT && cid && cid[0] && strcmp(oc.id, cid) != 0) continue;
-        if ((oc.flags & OCC_F_OWNERS_ONLY) && !occ_is_owner(&oc, tapper)) continue;
+        if (!snap[i].live) continue;
+        const occasion_t *op = &snap[i].o;
+        if (!(op->flags & OCC_F_ENABLED)) continue;
+        if (op->flags & OCC_F_USER_OFF)   continue;
+        if (!snap[i].in_window) continue;
+        if (ckind == CARD_EVENT && cid && cid[0] && strcmp(op->id, cid) != 0) continue;
+        if ((op->flags & OCC_F_OWNERS_ONLY) && !occ_is_owner(op, tapper)) continue;
 
-        int d = occ_days_remaining(i);
+        int d = snap[i].days;
         if (d == INT_MIN) continue;
 
         // Absolute distance, the same rank the contest and occ_active() use: a
@@ -3126,7 +3141,12 @@ void countdown_due_preview(const uint8_t *uid, uint8_t uid_len, cd_due_preview_t
     // From the same helper the tap uses, so the preview cannot drift from what
     // a card would actually do - the reason `countdown script` reads the
     // winner from here rather than working it out again.
-    int bonus_slot = bonus_slot_for(ckind, cid, tapper);
+    // The whole calendar in one pass (occ_snapshot). Asking per slot re-read
+    // it for every question, which is what made a tap take ~3 s (9 Dec 2026).
+    occ_snap_t *snap = calloc(OCC_SLOT_MAX, sizeof(*snap));
+    if (!snap) { out->reason = "out of memory"; return; }
+    occ_snapshot(snap);
+    int bonus_slot = bonus_slot_for(snap, ckind, cid, tapper);
 
     // Pressures belong to the day they built up on. Asking about another day -
     // which is what a dev date is for - sees them as the midnight reset would.
@@ -3136,14 +3156,14 @@ void countdown_due_preview(const uint8_t *uid, uint8_t uid_len, cd_due_preview_t
     bool win_forced = false;
 
     for (int i = 0; i < OCC_SLOT_MAX && out->n < CD_DUE_ROWS; i++) {
-        occasion_t oc;
-        if (!occ_effective_get(i, &oc)) continue;
+        if (!snap[i].live) continue;
+        const occasion_t oc = snap[i].o;
         if (!(oc.flags & OCC_F_ENABLED)) continue;
         if (oc.flags & OCC_F_USER_OFF)   continue;
-        if (!occ_in_window(i)) continue;
+        if (!snap[i].in_window) continue;
         if (ckind == CARD_EVENT && cid[0] && strcmp(oc.id, cid) != 0) continue;
 
-        int d = occ_days_remaining(i);
+        int d = snap[i].days;
         if (d == INT_MIN) continue;
 
         cd_due_row_t *r = &out->row[out->n];
@@ -3175,10 +3195,10 @@ void countdown_due_preview(const uint8_t *uid, uint8_t uid_len, cd_due_preview_t
         bool first  = (rec_day(&rec, i) != (int32_t)today);
         bool forced = (rec.day == CD_FORCE && i == nearest)
                    || (first && (cd_forced(d, (int)oc.lead_days) || mode == CD_ALWAYS));
-        int p = cd_base(d) + ((first && i == bonus_slot) ? CD_FIRST_TODAY : 0)
-              + (mode == CD_ALWAYS ? CD_ALWAYS_BOOST : 0)
-              + (same_day ? (int)s_cd_pressure[i] : 0);
-        if (p > CD_CAP) p = CD_CAP;
+        int p = cd_chance(cd_base(d),
+                          ((first && i == bonus_slot) ? CD_FIRST_TODAY : 0)
+                          + (mode == CD_ALWAYS ? CD_ALWAYS_BOOST : 0),
+                          same_day ? (int)s_cd_pressure[i] : 0, d);
 
         r->forced = forced;
         r->chance = forced ? 100 : p;
@@ -3192,6 +3212,8 @@ void countdown_due_preview(const uint8_t *uid, uint8_t uid_len, cd_due_preview_t
         if (better) { win = out->n; win_chance = p; win_rank = rank; win_forced = forced; }
         out->n++;
     }
+    free(snap);
+    snap = NULL;
 
     if (win < 0) {
         out->reason = out->n ? "every occasion in its window is owners-only, and this is not an owner's card"
@@ -3322,6 +3344,7 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
     // Every occasion that made its case this tap, by slot - what pressure is
     // paid from. Not the why-rows: those are capped for display.
     uint64_t pressure_mask = 0;
+    int8_t   step_of[OCC_SLOT_MAX];     // what each one gains if it loses: cd_step(d)
     bool win_forced = false;
 
     // What this card is FOR, read at tap time rather than at enrollment -
@@ -3360,7 +3383,16 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
 
     // This tap's first-of-day nudge, resolved once before the contest rather
     // than per candidate inside it. See bonus_slot_for().
-    int bonus_slot = bonus_slot_for(ckind, cid, tapper);
+    // The whole calendar in one pass (occ_snapshot), freed right after the
+    // contest. The loops below asked occ_effective_get(), occ_in_window() and
+    // occ_days_remaining() per slot, and each of those re-reads the calendar
+    // (the shadow rule scans all 64 slots): about 9,000 NVS reads a tap on a
+    // full calendar and ~2.6 s on the bench's ten occasions (Ben, 9 Dec 2026:
+    // "when I tap, it takes 3 seconds for the device to respond").
+    occ_snap_t *snap = calloc(OCC_SLOT_MAX, sizeof(*snap));
+    if (!snap) { nvs_close(h); return 0; }
+    occ_snapshot(snap);
+    int bonus_slot = bonus_slot_for(snap, ckind, cid, tapper);
 
     // The FULL slot space, through occ_effective_get(), which is what makes a
     // generated birthday - and eventually a subscribed calendar - able to speak
@@ -3371,18 +3403,18 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
     // effective_get applies the shadow rule - so a household that typed in a
     // birthday AND has one generated hears one countdown, not two.
     for (int i = 0; i < OCC_SLOT_MAX && mode != CD_OFF; i++) {
-        occasion_t oc;
-        if (!occ_effective_get(i, &oc)) continue;
+        if (!snap[i].live) continue;
+        const occasion_t oc = snap[i].o;
         if (!(oc.flags & OCC_F_ENABLED)) continue;
         if (oc.flags & OCC_F_USER_OFF)   continue;
-        if (!occ_in_window(i)) continue;
+        if (!snap[i].in_window) continue;
         // A bound card sits out every occasion but its own. Note it skips
         // BEFORE the why-row is recorded, so `countdown why` shows the one
         // occasion this card can speak rather than a field of losers it was
         // never in the running for.
         if (ckind == CARD_EVENT && cid[0] && strcmp(oc.id, cid) != 0) continue;
 
-        int d = occ_days_remaining(i);
+        int d = snap[i].days;
         if (d == INT_MIN) continue;
 
         why_row_t *w = (s_why.n < WHY_ROWS) ? &s_why.row[s_why.n++] : NULL;
@@ -3433,12 +3465,12 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
         // itself is untouched, because forced_i above depends on it.
         int bonus = ((first && i == bonus_slot) ? CD_FIRST_TODAY : 0)
                   + (mode == CD_ALWAYS ? CD_ALWAYS_BOOST : 0);
-        int p     = base + bonus + (int)s_cd_pressure[i];
-        if (p > CD_CAP) p = CD_CAP;
+        int p     = cd_chance(base, bonus, (int)s_cd_pressure[i], d);
 
         int  roll = (int)(esp_random() % 100);
         bool hit  = forced_i || (roll < p);
         pressure_mask |= (1ULL << i);
+        step_of[i] = (int8_t)cd_step(d);
 
         if (w) {
             w->slot = i; w->days = d; w->base = base; w->bonus = bonus;
@@ -3464,6 +3496,9 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
         }
     }
 
+    free(snap);
+    snap = NULL;
+
     bool play_cd = (win >= 0);
     s_why.winner = win;
 
@@ -3479,7 +3514,7 @@ int countdown_due(const uint8_t *uid, uint8_t uid_len,
     // wearing the costume of "occasionally".
     for (int i = 0; i < OCC_SLOT_MAX; i++)
         if (((pressure_mask >> i) & 1u) && i != win)
-            s_cd_pressure[i] += CD_STEP;
+            s_cd_pressure[i] += step_of[i];
 
     int occ = win;
     int days_win = win_days;

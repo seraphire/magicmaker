@@ -402,7 +402,14 @@
 // modem is a cost with nothing bought. The switch stays because the next
 // mystery may well want it, and re-deriving it under pressure is the expensive
 // part.
-#define WIFI_DIAG_NO_POWERSAVE 0
+// Settled again 7 Dec 2026: ON. The next mystery came. About two in three
+// loads of the Occasions list stalled ~1.3 s: the reply is ~4.7 KB, one
+// segment more than lwIP sends before it needs an ACK, and a dozing modem
+// missed the ACK until the 1.5 s retransmit timer fired. Measured on the
+// bench: 27 of 40 fetches slow with the modem left alone, 0 of 40 with it
+// kept awake (median 1.25 s -> 0.08 s). Pages that are big enough to need a
+// second round of ACKs are most of what a phone loads from this reader.
+#define WIFI_DIAG_NO_POWERSAVE 1
 
 // Setup / recovery is entered by holding the program button *through power-on*
 // (like a DFU combo): opens the SoftAP portal with firmware upload + manifest
@@ -457,14 +464,14 @@
 // 1.5.0 would have accepted a pack it cannot use, installed all 167 files, and
 // then gone quiet in the ways that are hardest to see. Same number, different
 // firmware, is how that happens.
-#define FW_VERSION           "2.0.0"
-// The shape of storage tree this image's flashed data partition carries - the
+#define FW_VERSION           "2.0.1"
+// The shape of storage tree this image's own data partition image carries - the
 // layout number from docs/upgrade-staging.md §3.1 (1 = v1's flat cd/ +
-// Program/, 2 = sys/ + pak/<n>/ + my/). Asserted at compile time because a
-// build knows what littlefs_create_partition_image put in it, and deliberately
-// NOT probed for: sys/ ships inside the image, so on any v2 device a stat() of
-// it is a constant that can never distinguish anything. Reported as one bit of
-// `layouts` (assets_receipt); the build that moves the tree again bumps it.
+// Program/, 2 = sys/ + pak/<n>/ + my/). Informational only (the CLI prints it
+// beside `layouts`). assets_receipt() does NOT report it as a bit: a unit that
+// took this image over the air never had this partition image written, so the
+// bits come from witness files on flash instead (assets.h). The build that
+// moves the tree again bumps it.
 #define STORAGE_LAYOUT       2
 // Where the update manifest lives (override per-fetch with: update-check <url>).
 #define OTA_MANIFEST_URL     "https://example.com/manifest.json"

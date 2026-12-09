@@ -705,6 +705,10 @@ static bool check_for_updates(const char *why, bool verify, cfu_out_t *out);
 //             is - see assets_sync_pack) and then every subscribed feed.
 //   firmware: the full scheduled check - manifest, firmware if newer, and the
 //             pack on its way past. Reboots silently if it installs.
+//   feeds:    every subscribed feed and nothing else. The page asks for this
+//             right after a subscription, so the new calendar's dates arrive
+//             now instead of at the next scheduled check - without re-checking
+//             the whole audio pack file by file on the way.
 static TaskHandle_t s_net_task;
 static volatile uint8_t s_chk_pending;   // APP_CHECK_* bits, read+cleared by the network task
 static struct {
@@ -728,7 +732,7 @@ static void check_note(bool ok, const char *fmt, ...)
 
 int app_check_request(uint8_t what)
 {
-    what &= (APP_CHECK_PACKS | APP_CHECK_FIRMWARE);
+    what &= (APP_CHECK_PACKS | APP_CHECK_FIRMWARE | APP_CHECK_FEEDS);
     if (!what) return APP_CHECK_ERR_ARG;
     if (!s_net_task || !wifi_is_connected()) return APP_CHECK_ERR_OFFLINE;
     // The boot check covers both; asking during it would only run them twice.
@@ -755,6 +759,8 @@ void app_check_status(app_check_status_t *o)
     o->last_ok = s_chk.last_ok;
     snprintf(o->msg, sizeof(o->msg), "%s", s_chk.msg);
 }
+
+static void check_feeds_now(bool ok, const char *line);
 
 static void check_packs_now(void)
 {
@@ -783,11 +789,17 @@ static void check_packs_now(void)
         snprintf(line, sizeof(line), "No pack address is set.");
     }
     names_note();
+    check_feeds_now(ok, line);
+}
 
+// The feeds half of check_packs_now(), and all of an asked feeds-only check.
+// `line` is what came before it in the message ("" for feeds alone).
+static void check_feeds_now(bool ok, const char *line)
+{
     s_chk.stage = "checking the feeds";
     int nf = feeds_count();
     int applied = nf > 0 ? feedsync_refresh_all(false) : 0;
-    check_note(ok, "%s %s", line,
+    check_note(ok, "%s%s%s", line, line[0] ? " " : "",
                nf == 0       ? "No feeds to check." :
                applied == 0  ? "Feeds: nothing new." : "Feeds: updated.");
     if (applied > 0)
@@ -824,8 +836,9 @@ static void run_asked_checks(void)
     for (int i = 0; i < 120 && app_moment_busy(); i++) vTaskDelay(pdMS_TO_TICKS(100));
     s_housekeeping_busy = true;
     remote_heavy_work_begin();               // same hand-off as the scheduled pass
-    if (what & APP_CHECK_FIRMWARE) check_firmware_now();
-    else                           check_packs_now();
+    if      (what & APP_CHECK_FIRMWARE) check_firmware_now();
+    else if (what & APP_CHECK_PACKS)    check_packs_now();
+    else                                check_feeds_now(true, "");
     s_housekeeping_busy = false;
     s_chk.stage = NULL;
     s_chk.busy = false;
@@ -1167,6 +1180,20 @@ static void *tls_calloc(size_t n, size_t size)
 }
 #endif
 
+// Every data change a rollback could not undo, in one place. ota_confirm_start()
+// calls it once the running image is confirmed: at once on an ordinary boot,
+// or from its confirm task after a fresh install has proved itself. Never call
+// it from boot code above the confirmation (upgrade-staging.md 3.4).
+//
+// On a fresh install this runs on the confirm task while taps are being
+// served. Both passes go through NVS one record at a time, so a tap in the
+// middle reads a record either before or after its change, never half of one.
+static void migrate_after_confirm(void)
+{
+    store_migrate_legacy();   // v1 hex-keyed bands -> numbered records
+    person_migrate();         // generated birthdays off the old 21-day lead
+}
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "=== MagicMaker ===");
@@ -1223,10 +1250,10 @@ void app_main(void)
                       // network: the rate limiter has to know when boot was,
                       // not when the network happened to come up.
 
-    // People, and the one-time pass that moves already-generated birthdays off
-    // the old 21-day lead. After feeds_init(), because it reads the subscribed
-    // half of the occasion table where generated birthdays live, and before
-    // anything can count down to one. NVS only, no network, runs once ever.
+    // People. Writes nothing: the one-time birthday pass (21-day lead -> all
+    // year) waits for migrate_after_confirm(), like every other data change a
+    // rollback could not undo. Until then a generated birthday may still count
+    // down with its old 21-day window, for at most the confirm deadline.
     person_init();
     special_init();      // what has already been heard
 
@@ -1308,10 +1335,10 @@ void app_main(void)
         ota_confirm_cfg_t cc = {
             .expect_update_host = appcfg_has_wifi(&ccfg) && !setup_mode && manifest_configured(murl),
             .manifest_url       = murl,
-            .on_confirmed       = store_migrate_legacy,
+            .on_confirmed       = migrate_after_confirm,
         };
 #else
-        ota_confirm_cfg_t cc = { .expect_update_host = false, .on_confirmed = store_migrate_legacy };
+        ota_confirm_cfg_t cc = { .expect_update_host = false, .on_confirmed = migrate_after_confirm };
 #endif
         ota_confirm_start(&cc);
     }

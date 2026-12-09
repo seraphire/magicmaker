@@ -1,4 +1,5 @@
 #include "binflag.h"
+#include "audio.h"      // audio_fs_changed() - a binned clip leaves its folder
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -194,7 +195,9 @@ bf_rc_t bin_move(const char *rel, char *id, size_t id_sz, const char **why)
         set_why(why, "cannot write to the bin");
         return BF_IO;
     }
-    if (rename(full, dst) != 0) {
+    bool moved = rename(full, dst) == 0;
+    audio_fs_changed();
+    if (!moved) {
         unlink(side);
         set_why(why, "could not move the file into the bin");
         return BF_IO;
@@ -272,7 +275,9 @@ bf_rc_t bin_restore(const char *id, char *to, size_t to_sz, const char **why)
     }
 
     mkdir_parent(full);
-    if (rename(src, full) != 0) { set_why(why, "could not move the file back"); return BF_IO; }
+    bool moved = rename(src, full) == 0;
+    audio_fs_changed();
+    if (!moved) { set_why(why, "could not move the file back"); return BF_IO; }
 
     char side[BIN_PATH_MAX + 16];
     snprintf(side, sizeof(side), "%s.from", src);

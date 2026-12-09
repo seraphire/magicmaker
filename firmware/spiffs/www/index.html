@@ -279,6 +279,26 @@ border-left:3px solid var(--line2);padding-left:.6em;}
 .btn-warn{background:var(--warnBg);color:var(--warnFg);}
 .btn-danger{background:var(--dangBg);color:var(--dangFg);}
 .sep{border:0;border-top:1px solid var(--line);margin:1.4em 0;}
+
+/* --- touch (phones and iPads) ------------------------------------------------
+   This page is mostly used from a phone. Three rules, checked by test/web/phone-check.mjs:
+   every button and field is at least 44px tall (Apple's minimum tap target);
+   every field's text is 16px or more, because iOS Safari zooms the whole page
+   in on a smaller one; and a Delete never touches the button before it.
+   The tab bar fades at its right edge, so tabs that scroll in look like they do. */
+nav.tabs{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent);}
+nav.tabs button{min-height:44px;}
+button,.rowbtn,a.rowbtn{min-height:44px;}
+a.rowbtn{display:inline-flex;align-items:center;padding:.5em .9em;border-radius:.5em;text-decoration:none;}
+.band button,.per button,.occ button,.rowbtn,.fsrow button,.fsbar button,.occview button,.calbar button,
+.occ .own button,.per .take button{min-height:44px;padding:.5em .9em;font-size:.95em;}
+input,select,textarea,.per input,.per select,.occ input,.occ select,.band .who select{font-size:16px;min-height:44px;}
+input[type=checkbox],input[type=radio]{min-height:0;width:1.3em;height:1.3em;}
+input[type=color]{min-height:44px;}
+.per input[type=checkbox],.occ input[type=checkbox]{flex:none;}
+button.del{margin-left:1.2em !important;}
+/* One band per row on a phone: two columns left each card's buttons a word wide. */
+.bandgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));}
 </style></head><body><div class="wrap">
 <header>
   <img src="/logo.png" alt="" class="logo">
@@ -468,8 +488,6 @@ border-left:3px solid var(--line2);padding-left:.6em;}
   <div id="feedgrid"></div>
 
   <div class="occ">
-    <div class="row"><label for="newfid">Short name</label>
-      <input id="newfid" placeholder="keene-family" maxlength="23" autocomplete="off"></div>
     <div class="row"><label for="newfurl">Address</label>
       <input id="newfurl" placeholder="https://&hellip;" maxlength="128" autocomplete="off"></div>
     <div class="row"><label for="newflabel">Called</label>
@@ -2425,14 +2443,29 @@ border-left:3px solid var(--line2);padding-left:.6em;}
       .then(function(){ btn.disabled=false; });
   };
 
+  // Poll GET /api/check until the asked check is done (or `secs` pass), then
+  // resolve with its last status. Resolves with null on timeout.
+  function followCheck(secs){
+    var until=Date.now()+secs*1000;
+    return new Promise(function(done,fail){
+      (function poll(){
+        fetch('/api/check',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+          if(!d.busy) return done(d);
+          if(Date.now()>until) return done(null);
+          setTimeout(poll,1500);
+        }).catch(fail);
+      })();
+    });
+  }
+
   document.getElementById('addfBtn').onclick=function(e){
-    var id=document.getElementById('newfid').value.trim().toLowerCase();
+    // No short name to type: the reader takes the calendar's own id from the
+    // calendar on its first load (feedid.c). This one only holds the place
+    // until then, so it just has to be a valid id that nothing else uses.
+    var id='new-'+Date.now().toString(36);
     var url=document.getElementById('newfurl').value.trim();
     var label=document.getElementById('newflabel').value.trim();
     var kind=document.getElementById('newfkind').value;
-    if(!/^[a-z0-9-]{1,23}$/.test(id)){
-      feederr.textContent='Short name must be lower-case letters, digits or dashes.'; return;
-    }
     if(!/^https?:\/\//.test(url)){
       feederr.textContent='The address has to start with https:// or http://'; return;
     }
@@ -2441,17 +2474,31 @@ border-left:3px solid var(--line2);padding-left:.6em;}
     // consent step - and the one they would leave alone is the one that hands
     // over the household.
     if(!kind){ feederr.textContent='Choose what this calendar is allowed to do.'; return; }
-    if(kind==='manage' && !confirm('"'+(label||id)+'" will be able to add people to this reader and put names on them.\n\nOnly do this for a calendar you keep yourself.')) return;
+    if(kind==='manage' && !confirm('"'+(label||'This calendar')+'" will be able to add people to this reader and put names on them.\n\nOnly do this for a calendar you keep yourself.')) return;
 
     var btn=e.target; btn.disabled=true;
-    post('/api/feed',{id:id,url:url,label:label||id,kind:kind})
+    post('/api/feed',{id:id,url:url,label:label||'New calendar',kind:kind})
       .then(function(r){
-        document.getElementById('newfid').value='';
         document.getElementById('newfurl').value='';
         document.getElementById('newflabel').value='';
         document.getElementById('newfkind').value='';
-        feederr.textContent='Following as feed '+r.num+'. Nothing is fetched yet.';
+        // Fetch it now rather than at the next scheduled check, hours away:
+        // ask for the feeds only (not the audio pack), follow the check, and
+        // reload the list once its dates are in. A refusal - already busy, no
+        // Wi-Fi - leaves the subscription standing; the dates just come later.
+        var head='Following as feed '+r.num+'. ';
+        feederr.textContent=head+'Fetching its dates\u2026';
         loadOccasions();
+        return post('/api/check',{what:'feeds'})
+          .then(function(c){ if(!c||c.ok===false) throw new Error((c&&c.error)||'refused'); return followCheck(90); })
+          .then(function(st){
+            feederr.textContent=head+(st&&st.last&&st.last.msg ? st.last.msg
+              : 'Still fetching; the dates will appear when it finishes.');
+            loadOccasions();
+          })
+          .catch(function(){
+            feederr.textContent=head+'The reader could not fetch it just now, so its dates will come at the next check.';
+          });
       })
       .catch(function(){ feederr.textContent='The device refused that one.'; })
       .then(function(){ btn.disabled=false; });
