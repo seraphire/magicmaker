@@ -5659,7 +5659,7 @@ void portal_selftest(int *pass, int *total)
     struct { const char *in; size_t want; } lens[] = {
         { "magic.local",        11 },
         { "magic.local:80",     11 },
-        { "10.1.35.60:8787",    10 },
+        { "192.0.2.10:8787",    10 },
         { "evil.com/x",          8 },
     };
     for (unsigned i = 0; i < sizeof(lens) / sizeof(lens[0]); i++, (*total)++) {

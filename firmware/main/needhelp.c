@@ -151,7 +151,7 @@ const char *needhelp_text(void)
         // that nobody would otherwise think to check it.
         say(text, sizeof(text), &o,
             "Nobody has told me how many days the trip lasts, so I am counting "
-            "it as a single day. Set How many days on the Trip tab.");
+            "it as a single day. Set How many days on the trip's card under Occasions.");
 
     return text;
 }

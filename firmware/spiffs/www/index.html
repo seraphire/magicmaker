@@ -87,6 +87,32 @@ margin-right:.45em;vertical-align:baseline;background:currentColor;}
 #devnote{margin:.7em 0 0;padding:.6em .8em;border-radius:.4em;background:#5b21b6;color:#fff;font-weight:600;}
 #helpnote a{color:inherit;}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+/* ---- Today tab ---- */
+.today-next{border-radius:16px;padding:1em 1.1em;background:var(--card);border:1px solid var(--line);
+  box-shadow:0 10px 24px var(--glow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);margin:.6em 0 1em;}
+.today-next .tn-k{font-size:.8em;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;}
+.today-next .tn-t{font-family:var(--head);font-size:1.7em;font-weight:700;color:var(--accentText);line-height:1.15;margin:.15em 0;}
+.today-next .tn-d{font-size:1.05em;}
+.today-next .tn-d b{font-size:1.5em;color:var(--fg);}
+.today-next .tn-more{font-size:.85em;color:var(--muted);margin-top:.4em;}
+.tbands{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:.7em;margin-top:.5em;}
+.tband{border-radius:16px;background:var(--card);border:1px solid var(--line);padding:.8em;display:flex;flex-direction:column;gap:.5em;
+  box-shadow:0 10px 24px var(--glow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);}
+.tband.scanned{border-color:var(--accentText);}
+.tband .tb-n{font-family:var(--head);font-weight:700;font-size:1.25em;color:var(--accentText);line-height:1.15;word-break:break-word;}
+.tband .tb-s{font-size:.8em;color:var(--muted);margin-top:-.3em;}
+.tband button{margin:0;min-height:52px;border-radius:12px;font-size:1.05em;font-weight:700;width:100%;}
+.tband button.tb-play{background:var(--accent);color:var(--accentOn);}
+.tband button.tb-here{min-height:40px;font-size:.85em;background:var(--btn2Bg);color:var(--btn2Fg);border:1px solid var(--line);}
+.today-status{margin-top:1.2em;font-size:.85em;color:var(--muted);}
+/* ---- Trip, edited on its Occasions card ---- */
+.tripedit .row{margin:.35em 0;} .tripedit input[type=number]{flex:0 1 7em;}
+.tripedit .hint{margin:.2em 0 .5em;}
+.occ.plan{border-style:dashed;text-align:center;}
+.occ.plan button{margin:0 auto;}
+.occtools{display:flex;flex-wrap:wrap;gap:.5em;margin:.2em 0 .6em;} .occtools button{margin:0;}
+.occtools button[aria-expanded=true]{outline:2px solid var(--accentText);}
+.occ input[type=checkbox],.per input[type=checkbox]{flex:none;}
 /* --- tabs ------------------------------------------------------------- */
 nav.tabs{display:flex;gap:.25em;margin:.8em 0 .2em;border-bottom:1px solid var(--line);
 overflow-x:auto;}
@@ -280,6 +306,227 @@ border-left:3px solid var(--line2);padding-left:.6em;}
 .btn-danger{background:var(--dangBg);color:var(--dangFg);}
 .sep{border:0;border-top:1px solid var(--line);margin:1.4em 0;}
 
+/* ---- Aurora theme (from Ben's Stitch mockups: Daylight Aura / Radiant Aurora) ---- */
+:root{
+  --bg:#0D1228; --fg:#DDE1FF; --card:rgba(25,30,53,.78); --line:rgba(70,69,85,.7); --line2:#918FA1;
+  --accent:#C3C0FF; --accentText:#FFB95F; --accentOn:#1D00A5;
+  --muted:#C7C4D8; --ok:#4CD7F6; --mono:#4CD7F6;
+  --noteBg:rgba(36,41,64,.85); --noteLine:#464555; --noteFg:#FFD4A4;
+  --newBg:rgba(36,41,64,.85); --newLine:#FFB95F;
+  --btn2Bg:rgba(36,41,64,.8); --btn2Fg:#DDE1FF;
+  --warnBg:#885500; --warnFg:#FFD4A4; --dangBg:rgba(147,0,10,.6); --dangFg:#FFDAD6;
+  --glow:rgba(76,215,246,.2); --dangText:#FFB4AB; --tabOn:#FFB95F;
+  --head:"Cormorant Infant","Cormorant",Georgia,"Times New Roman",serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme=dark]){
+    --bg:#FBF8FF; --fg:#151A31; --card:rgba(236,236,255,.88); --line:#C7C4D8; --line2:#777587;
+    --accent:#3525CD; --accentText:#684000; --accentOn:#fff;
+    --muted:#464555; --ok:#00687A; --mono:#00687A;
+    --noteBg:#F3F2FF; --noteLine:#C7C4D8; --noteFg:#684000;
+    --newBg:#FFF3E2; --newLine:#885500;
+    --btn2Bg:#E5E7FF; --btn2Fg:#151A31;
+    --warnBg:#FFD4A4; --warnFg:#472A00; --dangBg:#FFDAD6; --dangFg:#93000A;
+    --glow:rgba(79,70,229,.15); --dangText:#BA1A1A; --tabOn:#684000;
+    color-scheme:light;
+  }
+}
+:root[data-theme=light]{
+  --bg:#FBF8FF; --fg:#151A31; --card:rgba(236,236,255,.88); --line:#C7C4D8; --line2:#777587;
+  --accent:#3525CD; --accentText:#684000; --accentOn:#fff;
+  --muted:#464555; --ok:#00687A; --mono:#00687A;
+  --noteBg:#F3F2FF; --noteLine:#C7C4D8; --noteFg:#684000;
+  --newBg:#FFF3E2; --newLine:#885500;
+  --btn2Bg:#E5E7FF; --btn2Fg:#151A31;
+  --warnBg:#FFD4A4; --warnFg:#472A00; --dangBg:#FFDAD6; --dangFg:#93000A;
+  --glow:rgba(79,70,229,.15); --dangText:#BA1A1A; --tabOn:#684000;
+  color-scheme:light;
+}
+body{background:var(--bg);-webkit-font-smoothing:antialiased;}
+h1,h2{font-family:var(--head);font-weight:700;letter-spacing:-.2px;}
+h1{font-size:1.75em;line-height:1.1;} h2{font-size:1.45em;margin-top:1.1em;}
+/* Backdrop: three drifting aurora blobs + twinkling stars, behind everything. */
+#aurora{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;
+  background:linear-gradient(180deg,#080D22,rgba(30,27,75,.4) 50%,#0D1228);}
+#aurora i{position:absolute;border-radius:50%;filter:blur(64px);will-change:transform;}
+#aurora .a{top:-6rem;left:-5rem;width:24rem;height:24rem;
+  background:linear-gradient(45deg,rgba(3,181,211,.4),rgba(14,116,144,.4),rgba(79,70,229,.3));animation:au-a 9s ease-in-out infinite;}
+#aurora .b{top:3rem;right:-5rem;width:24rem;height:24rem;
+  background:linear-gradient(225deg,rgba(88,28,135,.55),rgba(79,70,229,.4),rgba(76,215,246,.25));animation:au-b 11s ease-in-out infinite;}
+#aurora .c{bottom:2rem;left:25%;width:20rem;height:20rem;
+  background:linear-gradient(45deg,rgba(255,185,95,.3),rgba(180,83,9,.3),rgba(88,28,135,.2));animation:au-c 13s ease-in-out infinite;}
+@keyframes au-a{0%,100%{transform:translate3d(0,0,0) rotate(0) scale(1);opacity:.75}50%{transform:translate3d(64px,42px,0) rotate(160deg) scale(1.18);opacity:1}}
+@keyframes au-b{0%,100%{transform:translate3d(0,0,0) rotate(0) scale(1);opacity:.8}50%{transform:translate3d(-60px,48px,0) rotate(-160deg) scale(1.16);opacity:1}}
+@keyframes au-c{0%,100%{transform:translate3d(0,0,0) rotate(0) scale(1);opacity:.68}50%{transform:translate3d(36px,-44px,0) rotate(120deg) scale(1.2);opacity:.96}}
+@keyframes halo{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.18);opacity:.95}}
+/* Daylight: same shapes, lighter wash, no stars (the night sky is dark mode only). */
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) #aurora{background:linear-gradient(180deg,#FBF8FF,#F3F2FF 50%,#ECECFF);}
+ :root:not([data-theme=dark]) #aurora .a{background:linear-gradient(45deg,rgba(87,223,254,.8),rgba(79,70,229,.45),rgba(88,28,135,.35));}
+ :root:not([data-theme=dark]) #aurora .b{background:linear-gradient(225deg,rgba(88,28,135,.5),rgba(87,223,254,.65),rgba(255,185,95,.55));}
+ :root:not([data-theme=dark]) #aurora .c{background:linear-gradient(45deg,rgba(255,185,95,.65),rgba(14,116,144,.45),rgba(79,70,229,.35));}
+}
+:root[data-theme=light] #aurora{background:linear-gradient(180deg,#FBF8FF,#F3F2FF 50%,#ECECFF);}
+:root[data-theme=light] #aurora .a{background:linear-gradient(45deg,rgba(87,223,254,.8),rgba(79,70,229,.45),rgba(88,28,135,.35));}
+:root[data-theme=light] #aurora .b{background:linear-gradient(225deg,rgba(88,28,135,.5),rgba(87,223,254,.65),rgba(255,185,95,.55));}
+:root[data-theme=light] #aurora .c{background:linear-gradient(45deg,rgba(255,185,95,.65),rgba(14,116,144,.45),rgba(79,70,229,.35));}
+@media (prefers-reduced-motion:reduce){#aurora i,.logo::before{animation:none!important;}}
+/* Logo halo */
+header .logo{border-radius:50%;box-shadow:0 0 0 2px rgba(76,215,246,.7),0 6px 18px rgba(3,181,211,.4);}
+/* Cards: frosted surface, soft coloured shadow, bigger radius */
+.band,.per,.occ,.pkcard,.status,.newband,.note,.report{border-radius:16px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  box-shadow:0 10px 24px var(--glow);}
+.band,.per,.occ{padding:1em;}
+.band .bn,.per .pn,.occ .pn{font-family:var(--head);font-size:1.35em;color:var(--accentText);}
+.band .uid,.per .pid,.occ .pid{font-family:ui-monospace,"Red Hat Mono",Menlo,monospace;color:var(--mono);opacity:1;}
+.bandgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:.9em;}
+/* Tabs: gold underline, no hidden overflow without a hint */
+nav.tabs{border-bottom-color:var(--line);-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent);}
+nav.tabs button{font-weight:700;color:var(--muted);transition:color .12s ease-out;min-height:44px;}
+nav.tabs button[aria-selected=true]{color:var(--tabOn);border-bottom-color:var(--tabOn);}
+/* Touch: 44px targets, 16px inputs (stops iOS zoom), danger kept apart */
+.band button,.per button,.occ button,.rowbtn,.fsrow button,.fsbar button,.occview button,.calbar button{
+  min-height:44px;padding:.5em .9em;font-size:.95em;font-weight:700;border:1px solid var(--line);border-radius:6px;transition:filter .12s ease-out;}
+.band button:active,.per button:active,.occ button:active,.rowbtn:active,button:active{filter:brightness(1.15);}
+.band button.play{background:var(--accent);color:var(--accentOn);border-color:transparent;}
+.band button.del,.per button.del,.occ button.del{margin-left:auto;}
+.band{display:grid;grid-template-columns:1fr 1fr;gap:.45em;align-content:start;} .band>div{grid-column:1/-1;} .band>button{margin:0;}
+.band button.del{grid-column:2;margin-left:0;}
+input,select,.per input,.per select,.occ input,.occ select,.band .who select{font-size:16px;min-height:44px;border-radius:6px;}
+input[type=checkbox]{min-height:0;width:1.3em;height:1.3em;}
+button[type=submit],#upkClean,#upkFetch,.pkre{border-radius:999px;}
+.band button.del,.per button.del,.occ button.del{background:transparent;color:var(--dangText);border-color:currentColor;}
+
+/* ---- Night sky (dark mode only), harvested from bands_radiant_aurora.html ---- */
+#aurora .sky{display:none;position:absolute;inset:0;}
+:root[data-theme=dark] #aurora .sky{display:block;}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #aurora .sky{display:block;}}
+#aurora .sf1{position:absolute;inset:0;background-image:
+        radial-gradient(1.5px 1.5px at 8% 12%, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 18% 26%, rgba(224, 242, 254, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 34% 8%, rgba(255, 255, 255, 0.95) 0%, transparent 100%),
+        radial-gradient(1px 1px at 48% 34%, rgba(195, 192, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 64% 16%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(2px 2px at 78% 11%, rgba(224, 242, 254, 0.95) 0%, transparent 100%),
+        radial-gradient(1px 1px at 91% 24%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 22% 58%, rgba(255, 255, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1px 1px at 54% 68%, rgba(224, 242, 254, 0.7) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 84% 74%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 31% 79%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 73% 88%, rgba(224, 242, 254, 0.85) 0%, transparent 100%);
+      animation: mm-twinkle 3.8s ease-in-out infinite;}
+#aurora .sf2{position:absolute;inset:0;background-image:
+        radial-gradient(2px 2px at 14% 19%, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 28% 42%, rgba(224, 242, 254, 0.8) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 42% 14%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 58% 28%, rgba(255, 255, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(2px 2px at 72% 46%, rgba(224, 242, 254, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 88% 38%, rgba(195, 192, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 12% 76%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 46% 86%, rgba(224, 242, 254, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 68% 92%, rgba(255, 255, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 92% 84%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 5% 44%, rgba(224, 242, 254, 0.8) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 96% 62%, rgba(255, 255, 255, 0.8) 0%, transparent 100%);
+      animation: mm-twinkle 4.8s ease-in-out 1.4s infinite;}
+#aurora .sf3{position:absolute;inset:0;background-image:
+        radial-gradient(1px 1px at 6% 6%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 24% 16%, rgba(224, 242, 254, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 39% 31%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 52% 9%, rgba(195, 192, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 67% 29%, rgba(255, 255, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 83% 19%, rgba(224, 242, 254, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 16% 52%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 37% 63%, rgba(224, 242, 254, 0.85) 0%, transparent 100%),
+        radial-gradient(2px 2px at 61% 54%, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 79% 64%, rgba(195, 192, 255, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 27% 91%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 85% 95%, rgba(224, 242, 254, 0.8) 0%, transparent 100%);
+      animation: mm-twinkle 5.6s ease-in-out 2.5s infinite;}
+#aurora .sf4{position:absolute;inset:0;background-image:
+        radial-gradient(1.5px 1.5px at 11% 33%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 33% 21%, rgba(224, 242, 254, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 46% 47%, rgba(255, 255, 255, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 59% 18%, rgba(224, 242, 254, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 76% 35%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 94% 14%, rgba(195, 192, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(2px 2px at 19% 68%, rgba(224, 242, 254, 0.9) 0%, transparent 100%),
+        radial-gradient(1px 1px at 43% 74%, rgba(255, 255, 255, 0.8) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 64% 79%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 89% 53%, rgba(224, 242, 254, 0.75) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 7% 89%, rgba(255, 255, 255, 0.85) 0%, transparent 100%),
+        radial-gradient(1px 1px at 55% 96%, rgba(195, 192, 255, 0.8) 0%, transparent 100%);
+      animation: mm-twinkle 6.2s ease-in-out 0.6s infinite;}
+#aurora .shoot2{position:absolute;position: absolute;
+      top: 10%;
+      left: 78%;
+      width: 96px;
+      height: 2px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(76, 215, 246, 0.6), transparent);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+      opacity: 0;
+      transform: rotate(-32deg) translate3d(0, 0, 0);
+      animation: mm-shoot 9s ease-out 1.5s infinite;}
+#aurora .pt1{animation:mm-sparkle 3.8s ease-in-out 0s infinite;}
+#aurora .pt2{animation:mm-sparkle 4.4s ease-in-out 1.4s infinite;}
+#aurora .pt3{animation:mm-sparkle 5.1s ease-in-out 2.6s infinite;}
+#aurora .pt4{animation:mm-sparkle 4.2s ease-in-out 0.7s infinite;}
+#aurora .pt5{animation:mm-sparkle 4.8s ease-in-out 3.1s infinite;}
+#aurora .pt6{animation:mm-sparkle 3.6s ease-in-out 1.9s infinite;}
+#aurora .pt1{position:absolute;top:24px;left:25%;width:12px;height:12px;color:#DDE1FF}
+#aurora .pt2{position:absolute;top:64px;right:48px;width:16px;height:16px;color:#4CD7F6}
+#aurora .pt3{position:absolute;top:176px;left:24px;width:10px;height:10px;color:#C3C0FF}
+#aurora .pt4{position:absolute;top:50%;right:24px;width:14px;height:14px;color:#DDE1FF}
+#aurora .pt5{position:absolute;bottom:144px;left:40px;width:12px;height:12px;color:#4CD7F6}
+#aurora .pt6{position:absolute;bottom:80px;right:64px;width:10px;height:10px;color:#DDE1FF}
+@keyframes mm-shoot{0% { opacity: 0; transform: rotate(-32deg) translate3d(80px, 0, 0) scaleX(0.4); } 3% { opacity: 1; } 14% { opacity: 0; transform: rotate(-32deg) translate3d(-340px, 0, 0) scaleX(1.1); } 100% { opacity: 0; transform: rotate(-32deg) translate3d(-340px, 0, 0) scaleX(0.4); }}
+@keyframes mm-twinkle{0%, 100% { opacity: 0.05; } 50% { opacity: 1; }}
+@keyframes mm-sparkle{0%, 100% { opacity: 0.1; transform: scale(0.75); } 50% { opacity: 0.95; transform: scale(1.1); }}
+@media (prefers-reduced-motion:reduce){#aurora .sky *{animation:none!important;}#aurora .shoot2{display:none;}}
+/* ---- Daylight (light mode only): motes drifting up behind the cards, and
+   soft rays from the top-right corner that each fade in, turn and fade out. The
+   daytime twin of the night sky above; transform and opacity only, so a phone
+   composites it without repainting the page. ---- */
+#aurora .day{display:none;position:absolute;inset:0;}
+:root[data-theme=light] #aurora .day{display:block;}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) #aurora .day{display:block;}}
+/* Three rays from the top-right corner, each its own layer: centred on the
+   corner, so rotating one swings it like a beam. Different periods and delays,
+   so they fade in, turn and fade out one at a time rather than together. */
+#aurora .day .ray{position:absolute;top:-30rem;right:-30rem;width:60rem;height:60rem;
+  filter:blur(26px);
+  -webkit-mask-image:radial-gradient(circle,#000 4%,transparent 60%);mask-image:radial-gradient(circle,#000 4%,transparent 60%);
+  transform-origin:50% 50%;opacity:0;animation:mm-ray ease-in-out infinite;}
+#aurora .day .r1{background:conic-gradient(from 195deg at 50% 50%,transparent 0deg,rgba(255,220,165,.16) 13deg,transparent 28deg,transparent 360deg);
+  animation-duration:17s;animation-delay:0s;}
+#aurora .day .r2{background:conic-gradient(from 228deg at 50% 50%,transparent 0deg,rgba(255,234,200,.13) 14deg,transparent 28deg,transparent 360deg);
+  animation-duration:21s;animation-delay:-7s;}
+#aurora .day .r3{background:conic-gradient(from 261deg at 50% 50%,transparent 0deg,rgba(255,220,165,.11) 13deg,transparent 26deg,transparent 360deg);
+  animation-duration:19s;animation-delay:-13s;}
+#aurora .day b{position:absolute;bottom:-12px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,250,235,1) 0%,rgba(255,200,120,.85) 45%,transparent 70%);
+  box-shadow:0 0 6px rgba(255,190,110,.55);opacity:0;animation:mm-mote linear infinite;}
+#aurora .day b:nth-child(1){left:6%;width:5px;height:5px;animation-duration:19s;animation-delay:-3s;}
+#aurora .day b:nth-child(2){left:14%;width:3px;height:3px;animation-duration:24s;animation-delay:-11s;}
+#aurora .day b:nth-child(3){left:22%;width:6px;height:6px;animation-duration:21s;animation-delay:-17s;}
+#aurora .day b:nth-child(4){left:31%;width:4px;height:4px;animation-duration:26s;animation-delay:-6s;}
+#aurora .day b:nth-child(5){left:39%;width:3px;height:3px;animation-duration:18s;animation-delay:-13s;}
+#aurora .day b:nth-child(6){left:47%;width:5px;height:5px;animation-duration:23s;animation-delay:-1s;}
+#aurora .day b:nth-child(7){left:55%;width:4px;height:4px;animation-duration:20s;animation-delay:-9s;}
+#aurora .day b:nth-child(8){left:63%;width:6px;height:6px;animation-duration:25s;animation-delay:-19s;}
+#aurora .day b:nth-child(9){left:71%;width:3px;height:3px;animation-duration:22s;animation-delay:-4s;}
+#aurora .day b:nth-child(10){left:79%;width:5px;height:5px;animation-duration:19s;animation-delay:-15s;}
+#aurora .day b:nth-child(11){left:87%;width:4px;height:4px;animation-duration:27s;animation-delay:-8s;}
+#aurora .day b:nth-child(12){left:94%;width:3px;height:3px;animation-duration:21s;animation-delay:-20s;}
+#aurora .day b:nth-child(13){left:35%;width:4px;height:4px;animation-duration:29s;animation-delay:-24s;}
+#aurora .day b:nth-child(14){left:68%;width:5px;height:5px;animation-duration:28s;animation-delay:-12s;}
+/* Up the page with a lazy sway; fades in low, out before the top. */
+@keyframes mm-mote{0%{transform:translate3d(0,0,0);opacity:0}
+  10%{opacity:.9}25%{transform:translate3d(18px,-26vh,0)}50%{transform:translate3d(-14px,-52vh,0);opacity:.8}
+  75%{transform:translate3d(16px,-78vh,0)}90%{opacity:.5}100%{transform:translate3d(-6px,-104vh,0);opacity:0}}
+@keyframes mm-ray{0%{transform:rotate(-9deg);opacity:0}20%{opacity:0}45%,55%{opacity:1}80%{opacity:0}100%{transform:rotate(9deg);opacity:0}}
+@media (prefers-reduced-motion:reduce){#aurora .day *{animation:none!important;}#aurora .day b{display:none;}#aurora .day .ray{opacity:.6;}}
 /* --- touch (phones and iPads) ------------------------------------------------
    This page is mostly used from a phone. Three rules, checked by test/web/phone-check.mjs:
    every button and field is at least 44px tall (Apple's minimum tap target);
@@ -299,7 +546,7 @@ input[type=color]{min-height:44px;}
 button.del{margin-left:1.2em !important;}
 /* One band per row on a phone: two columns left each card's buttons a word wide. */
 .bandgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));}
-</style></head><body><div class="wrap">
+</style></head><body><div id="aurora" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><div class="sky"><div class="sf1"></div><div class="sf2"></div><div class="sf3"></div><div class="sf4"></div><div class="shoot2"></div><svg viewBox="0 0 24 24" fill="currentColor" class="pt1"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pt2"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pt3"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pt4"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pt5"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg><svg viewBox="0 0 24 24" fill="currentColor" class="pt6"><path d="M12 0L14.5 9.5L24 12L14.5 14.5L12 24L9.5 14.5L0 12L9.5 9.5Z"/></svg></div><div class="day"><span class="ray r1"></span><span class="ray r2"></span><span class="ray r3"></span><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div></div><div class="wrap">
 <header>
   <img src="/logo.png" alt="" class="logo">
   <div class="titles">
@@ -328,7 +575,7 @@ button.del{margin-left:1.2em !important;}
 </div>
 
 <nav class="tabs" id="tabs">
-  <button type="button" data-tab="trip"  aria-selected="true">Trip</button>
+  <button type="button" data-tab="today" aria-selected="true">Today</button>
   <button type="button" data-tab="occ"   aria-selected="false">Occasions</button>
   <button type="button" data-tab="bands" aria-selected="false">Bands</button>
   <button type="button" data-tab="people" aria-selected="false">People</button>
@@ -342,26 +589,12 @@ button.del{margin-left:1.2em !important;}
      unticked. Without it the handler cannot tell a browser leaving a box out
      from a script that simply never mentioned it - and a one-field POST used to
      switch off the countdown, the greeting and the LED order together. --><input type="hidden" name="form" value="config">
-  <div class="panel" data-tab="trip">
-    <h2>Countdown</h2>
-    <label>First day</label><input name="trip" type="date" value="{{DATE}}">
-    <label>How many days</label>
-    <!-- Blank when nobody has said. Devices upgraded from 1.5.0 arrive that way
-         (there was no such setting), and a pre-filled 1 would have been the page
-         inventing an answer that looks exactly like a real one. -->
-    <input name="tdays" type="number" min="1" max="366" value="{{TRIPDAYS}}"
-           placeholder="not set yet">
-    <p class="hint">Counting the first day and the last. A trip from the 19th to
-    the 30th is 12. While you are there it says so, instead of counting down to
-    a day that has already arrived. Left empty, it counts the trip as a single
-    day and keeps asking.</p>
-    <label>Welcome home for (days)</label>
-    <input name="ttrail" type="number" min="0" max="60" value="{{TTRAIL}}">
-    <p class="hint">After the trip it says &ldquo;welcome home&rdquo; for this many days,
-    then moves on to the next occasion &mdash; a birthday, a holiday. 0 stops the day after.</p>
-    <label class="chk"><input type="checkbox" name="notrip" id="notrip" {{NOTRIP}}>No trip planned yet</label>
-    <p class="hint">Weekly at first, then every day in the last month.</p>
-  </div>
+  <!-- The trip is edited on its card in Occasions now. "No trip planned" is a
+       checkbox to the device: on a whole-form save, absent means unticked, so
+       the form must keep posting it or saving Look & sound would switch the
+       countdown back on. Disabled (= not posted) while a trip is planned. -->
+  <input type="hidden" name="notrip" id="notripH" value="1">
+  <div id="tripvals" hidden data-date="{{DATE}}" data-days="{{TRIPDAYS}}" data-trail="{{TTRAIL}}" data-notrip="{{NOTRIP}}"></div>
 
   <div class="panel" data-tab="look" hidden>
     <h2>Look &amp; sound</h2>
@@ -447,6 +680,13 @@ button.del{margin-left:1.2em !important;}
   <span class="hint" id="importMsg"></span></p>
 </div>
 
+<div class="panel" data-tab="today" hidden>
+  <div class="today-next" id="tnext"><span class="hint">Loading&hellip;</span></div>
+  <h2>Play a band</h2>
+  <div class="tbands" id="tbands"><span class="hint">Loading&hellip;</span></div>
+  <p class="today-status" id="tstatus"></p>
+</div>
+
 <div class="panel" data-tab="bands" hidden>
   <h2>Bands</h2>
   <div id="lastscan" class="hint">Loading&hellip;</div>
@@ -456,16 +696,17 @@ button.del{margin-left:1.2em !important;}
 
 <div class="panel" data-tab="occ" hidden>
   <h2>Occasions</h2>
-  <p class="hint">Every countdown this reader knows about. The trip is here too,
-  but it is set on the Trip tab &mdash; it is a device setting rather than a
-  record, so there is only one place to change it.</p>
+  <p class="hint">Every countdown this reader knows about, the trip included.</p>
   <div class="occview" id="occview" role="group" aria-label="How to show them">
     <button type="button" data-v="list" aria-pressed="true">List</button><button type="button" data-v="timeline" aria-pressed="false">Timeline</button><button type="button" data-v="month" aria-pressed="false">Month</button>
   </div>
   <div id="occcal" hidden></div>
   <div id="occseasons" class="occ" hidden></div>
-  <div id="occgrid"></div>
-
+  <div class="occtools">
+    <button type="button" class="rowbtn" id="occAddT" aria-expanded="false">+ Add occasion</button>
+    <button type="button" class="rowbtn" id="occFeedT" aria-expanded="false">&#128225; Calendars you follow</button>
+  </div>
+  <div id="occAddBox" hidden>
   <div class="occ">
     <div class="row"><label for="newoid">Short name</label>
       <input id="newoid" placeholder="halloween" maxlength="15" autocomplete="off"></div>
@@ -473,15 +714,15 @@ button.del{margin-left:1.2em !important;}
       <input id="newolabel" placeholder="Halloween" maxlength="31" autocomplete="off"></div>
     <div class="row"><label for="newodate">Date</label>
       <input id="newodate" placeholder="10-31" maxlength="10" autocomplete="off"></div>
-    <div class="row"><label for="newolead">Starts talking</label>
-      <input id="newolead" type="number" min="0" max="3650" value="21"></div>
+    <div class="row"><label for="newolead">Count down from</label>
+      <select id="newolead"><option value="7">1 week before</option><option value="14">2 weeks before</option><option value="21" selected>3 weeks before</option><option value="30">1 month before</option><option value="60">2 months before</option><option value="90">3 months before</option><option value="0">all year round</option></select></div>
     <p class="hint" id="occerr">A date like <b>10-31</b> comes round every year.
-    <b>2027-01-19</b> happens once. &ldquo;Starts talking&rdquo; is how many days
-    before it wakes up &mdash; 0 means it counts all year round.</p>
+    <b>2027-01-19</b> happens once.</p>
     <button type="button" class="rowbtn" id="addoBtn">Add occasion</button>
   </div>
-
-  <h2>Feeds</h2>
+  </div>
+  <div id="occFeedBox" hidden>
+  <h2>Calendars you follow</h2>
   <p class="hint">A calendar somebody else keeps, that this reader follows. Dates
   pushed this way can be changed without anyone here touching the device
   &mdash; useful when the reader lives in another house.</p>
@@ -504,6 +745,9 @@ button.del{margin-left:1.2em !important;}
     a calendar you keep yourself.</p>
     <button type="button" class="rowbtn" id="addfBtn">Subscribe</button>
   </div>
+  </div>
+  <div id="occgrid"></div>
+  <div id="occplan"></div>
 </div>
 
 <div class="panel" data-tab="people" hidden>
@@ -629,7 +873,7 @@ button.del{margin-left:1.2em !important;}
     try{ localStorage.setItem('mm-tab',name); }catch(e){}
     if(!fromHash && location.hash.slice(1).split('/')[0]!==name) location.hash=name;
   }
-  function tabOf(h){ var t=(h||'').replace(/^#/,'').split('/')[0]; return (t&&nav.querySelector('[data-tab="'+t+'"]'))?t:null; }
+  function tabOf(h){ var t=(h||'').replace(/^#/,'').split('/')[0]; if(t==='trip') t='occ'; return (t&&nav.querySelector('[data-tab="'+t+'"]'))?t:null; }
   nav.onclick=function(e){ var b=e.target.closest('button'); if(b) show(b.getAttribute('data-tab')); };
   window.addEventListener('hashchange',function(){
     var t=tabOf(location.hash); if(t) show(t,true);
@@ -643,7 +887,7 @@ button.del{margin-left:1.2em !important;}
   // A bookmark wins over the last tab you happened to be on.
   var start=tabOf(location.hash);
   if(!start){
-    start='trip';
+    start='today';
     try{ var s=localStorage.getItem('mm-tab');
          if(s&&nav.querySelector('[data-tab="'+s+'"]')) start=s; }catch(e){}
   }
@@ -2043,6 +2287,18 @@ button.del{margin-left:1.2em !important;}
       +'below.</em>');
   }
 
+  // A choice list rather than a bare number: "21" says nothing to the person
+  // reading it. A stored value not in the list (set from a backup or the CLI)
+  // is kept as its own option, so opening the editor never changes it.
+  var LEADS=[[7,'1 week before'],[14,'2 weeks before'],[21,'3 weeks before'],[30,'1 month before'],[60,'2 months before'],[90,'3 months before'],[0,'all year round']];
+  var TRAILS=[[0,'stops the day after'],[1,'talks about it for 1 more day'],[3,'talks about it for 3 more days'],[7,'talks about it for a week'],[14,'talks about it for 2 weeks']];
+  function mmChoice(cls,cur,list,other){
+    cur=+cur||0; var h='<select class="'+cls+'">', found=false;
+    list.forEach(function(x){ if(x[0]===cur) found=true; h+='<option value="'+x[0]+'"'+(x[0]===cur?' selected':'')+'>'+x[1]+'</option>'; });
+    if(!found) h+='<option value="'+cur+'" selected>'+other(cur)+'</option>';
+    return h+'</select>';
+  }
+  window.mmLoadOccasions=function(){ return loadOccasions(); };
   function loadOccasions(){
     // DRAW FIRST, DECORATE AFTER. This used to wait for five answers before
     // drawing anything, one of them GET /api/time - which builds a whole spoken
@@ -2103,8 +2359,8 @@ button.del{margin-left:1.2em !important;}
     // quietly reverts is worse than not showing it: it reads as the device
     // having ignored you. The same argument covers its owners, further down.
     if(!sub) h+='<div class="row"><label>Date</label><input class="f-date" value="'+esc(dateValue(o))+'" maxlength="10" placeholder="10-31"></div>';
-    h+='<div class="row"><label>Starts talking</label><input class="f-lead" type="number" min="0" max="3650" value="'+(o.lead_days||0)+'"></div>'
-      +'<div class="row"><label>Keeps talking</label><input class="f-trail" type="number" min="0" max="3650" value="'+(o.trail_days||0)+'"></div>';
+    h+='<div class="row"><label>Count down from</label>'+mmChoice('f-lead',o.lead_days||0,LEADS,function(n){ return n+' days before'; })+'</div>'
+      +'<div class="row"><label>Afterwards</label>'+mmChoice('f-trail',o.trail_days||0,TRAILS,function(n){ return 'talks about it for '+n+' days'; })+'</div>';
     if(!sub) h+='<div class="row"><label>Lasts (days)</label><input class="f-span" type="number" min="1" max="366" value="'+((o.span_days||0)+1)+'"></div>';
     h+='<div class="row"><label>Voice</label><input class="f-theme" value="'+esc(o.theme)+'" placeholder="'+esc(o.id)+'" maxlength="15"></div>';
     // WHOSE. A subscribed record's owners are written by whatever produces it
@@ -2129,7 +2385,7 @@ button.del{margin-left:1.2em !important;}
       +'<label class="chk"><input type="checkbox" class="f-only"'+(o.owners_only?' checked':'')+'>Only count down on their own cards</label>'
       +'<p class="hint">'+(sub
         ? 'The date and whose it is come from '+esc(sourceName(o))+', and are rewritten whenever that refreshes. A name, an emoji, a voice, a lead time or a name for the group set here survives that.'
-        : 'Leave the voice empty to use the short name. &ldquo;Keeps talking&rdquo; is how long after the day it still mentions it. &ldquo;Call them&rdquo; replaces the list of names with one of your own &mdash; lower-case letters, digits and dashes, like a person&rsquo;s short name.')+'</p>'
+        : 'Leave the voice empty to use the short name. &ldquo;Call them&rdquo; replaces the list of names with one of your own &mdash; lower-case letters, digits and dashes, like a person&rsquo;s short name.')+'</p>'
       +'<button type="button" class="go">Save</button><button type="button" class="cx">Cancel</button>';
     c.innerHTML=h;
 
@@ -2298,7 +2554,8 @@ button.del{margin-left:1.2em !important;}
 
       var acts=c.querySelector('.acts');
       if(!o.editable){
-        acts.innerHTML='<span class="hint">Set on the Trip tab &mdash; it is a device setting, not a record.</span>';
+        if(o.table==='trip' && window.mmTripCard) window.mmTripCard(c,acts,o);
+        else acts.innerHTML='<span class="hint">Set on this card &mdash; it is a device setting, not a record.</span>';
       } else {
         var eb=document.createElement('button'); eb.type='button'; eb.textContent='Edit';
         eb.onclick=function(){ editOccasion(c,o); };
@@ -2330,7 +2587,7 @@ button.del{margin-left:1.2em !important;}
           var n=document.createElement('div'); n.className='hint';
           n.innerHTML=(o.feed_num===OCC.people_feed)
             ? 'Comes from somebody on the People tab &mdash; remove them to remove this.'
-            : 'Comes from a feed &mdash; unsubscribe it below to remove this.';
+            : 'Comes from a calendar you follow &mdash; stop following it under &ldquo;Calendars you follow&rdquo; to remove this.';
           c.appendChild(n);
         }
       }
@@ -2768,6 +3025,152 @@ button.del{margin-left:1.2em !important;}
       });
     },2000);
   };
+})();
+</script>
+
+<script>
+// --- trip, on its Occasions card -------------------------------------------
+// The device still keeps the trip as a setting (cfg), not an occasion record:
+// it is edited here and saved with a PARTIAL /save (no form=config), where an
+// absent field means leave alone. notrip is sent explicitly as 1 or 0.
+(function(){
+  var tv=document.getElementById('tripvals'), nh=document.getElementById('notripH');
+  var T={date:tv.dataset.date||'',days:tv.dataset.days||'',trail:tv.dataset.trail||'7',none:!!tv.dataset.notrip};
+  function sync(){ nh.disabled=!T.none; }
+  sync();
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function editor(host,onDone){
+    host.innerHTML='<div class="tripedit">'
+      +'<div class="row"><label>First day</label><input type="date" class="t-date" value="'+esc(T.date)+'"></div>'
+      +'<div class="row"><label>How many days</label><input type="number" class="t-days" min="1" max="366" placeholder="not set yet" value="'+esc(T.days)+'"></div>'
+      +'<p class="hint">Counting the first day and the last: the 19th to the 30th is 12.</p>'
+      +'<div class="row"><label>Welcome home for</label><input type="number" class="t-trail" min="0" max="60" value="'+esc(T.trail)+'"> <span class="hint">days</span></div>'
+      +'<p class="hint">Then it moves on to the next occasion. 0 stops the day after.</p>'
+      +'<button type="button" class="t-save">Save trip</button> <button type="button" class="t-cancel">Cancel</button>'
+      +(T.none?'':' <button type="button" class="t-none del">No trip planned</button>')
+      +' <span class="hint t-msg"></span></div>';
+    var q=function(s){ return host.querySelector(s); };
+    function send(body,none){
+      q('.t-msg').textContent='Saving…';
+      return fetch('/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+        .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); T.none=none; sync(); onDone(); })
+        .catch(function(e){ q('.t-msg').textContent='Could not save: '+e.message; });
+    }
+    q('.t-cancel').onclick=onDone;
+    q('.t-save').onclick=function(){
+      var d=q('.t-date').value, n=q('.t-days').value, t=q('.t-trail').value;
+      if(!d){ q('.t-msg').textContent='Pick the first day.'; return; }
+      T.date=d; T.days=n; T.trail=t;
+      send('notrip=0&trip='+encodeURIComponent(d)+(n?'&tdays='+encodeURIComponent(n):'')+(t!==''?'&ttrail='+encodeURIComponent(t):''),false);
+    };
+    if(q('.t-none')) q('.t-none').onclick=function(){ send('notrip=1',true); };
+  }
+  function reload(){ if(window.mmLoadOccasions) window.mmLoadOccasions(); else location.reload(); }
+  window.mmTripCard=function(card,acts,o){
+    var plan=document.getElementById('occplan');
+    if(T.none){ card.hidden=true;
+      plan.innerHTML='<div class="occ plan"><button type="button" class="rowbtn">+ Plan a trip</button></div>';
+      plan.querySelector('button').onclick=function(){ editor(plan.firstChild,reload); };
+      return; }
+    plan.innerHTML='';
+    var b=document.createElement('button'); b.type='button'; b.textContent='Edit';
+    b.onclick=function(){ editor(acts,reload); };
+    acts.appendChild(b);
+  };
+  window.mmTrip=T;
+})();
+
+// --- Occasions: add / calendars toggles ---
+(function(){
+  [['occAddT','occAddBox'],['occFeedT','occFeedBox']].forEach(function(p){
+    var b=document.getElementById(p[0]), box=document.getElementById(p[1]);
+    b.onclick=function(){ var open=box.hidden; box.hidden=!open; b.setAttribute('aria-expanded',String(open)); };
+  });
+  // A count on the button, so a reader that follows a calendar says so without opening it.
+  fetch('/api/feeds',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var n=(d.feeds||[]).length; if(n) document.getElementById('occFeedT').innerHTML='&#128225; Calendars you follow ('+n+')';
+  }).catch(function(){});
+})();
+
+// --- Today -----------------------------------------------------------------
+// What is coming up, and a big Play for every band - the two things somebody
+// opening the page from a phone most likely came for.
+(function(){
+  var nx=document.getElementById('tnext'), grid=document.getElementById('tbands'), st=document.getElementById('tstatus');
+  var loaded=false;
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function post(u,o){ return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:Object.keys(o).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(o[k]);}).join('&')}).then(function(r){return r.json();}); }
+  function icon(o){ return o.icon || (o.theme==='birthday'?'🎂':(o.table==='trip'?'✨':'📅')); }
+  function next(d){
+    var T=window.mmTrip||{};
+    var rows=(d.occasions||[]).filter(function(o){
+      if(o.table==='trip' && T.none) return false;
+      return o.enabled && !o.user_off && !o.shadowed && o.phase!=='done';
+    });
+    rows.sort(function(a,b){
+      var ra=(a.phase==='during'||a.phase==='tail')?-1:(typeof a.days==='number'?a.days:1e9);
+      var rb=(b.phase==='during'||b.phase==='tail')?-1:(typeof b.days==='number'?b.days:1e9);
+      return ra-rb; });
+    return rows;
+  }
+  function drawNext(d){
+    var r=next(d), o=r[0];
+    if(!o){ nx.innerHTML='<div class="tn-k">Coming up</div><div class="tn-t">Nothing planned</div><div class="tn-more"><a href="#occ">Add an occasion or plan a trip</a></div>'; return; }
+    var when=(o.phase==='during')?'<b>Today!</b>'+(o.day_of?' &middot; day '+o.day_of:'')
+            :(o.phase==='tail')?'Welcome home'
+            :(o.days===0?'<b>Today!</b>':o.days===1?'<b>Tomorrow</b>':'<b>'+o.days+'</b> days to go');
+    var then=r[1]?'Then '+esc(icon(r[1])+' '+(r[1].label||r[1].id))+(typeof r[1].days==='number'?' in '+r[1].days+' days':''):'';
+    nx.innerHTML='<div class="tn-k">Coming up</div><div class="tn-t">'+esc(icon(o))+' '+esc(o.label||o.id)+'</div>'
+      +'<div class="tn-d">'+when+'</div>'+(then?'<div class="tn-more">'+then+' &middot; <a href="#occ">all occasions</a></div>':'');
+  }
+  function drawBands(d){
+    var lab={}; (d.sounds||[]).forEach(function(s){ lab[s.id]=s.label; });
+    var last=(d.last||{}).uid;
+    grid.innerHTML='';
+    if(!(d.bands||[]).length){ grid.innerHTML='<span class="hint">No bands yet &mdash; tap one on the reader, then name it on the <a href="#bands">Bands</a> tab.</span>'; return; }
+    d.bands.forEach(function(b){
+      if(b.cdmode===undefined){}
+      var c=document.createElement('div'); c.className='tband'+(last===b.uid?' scanned':'');
+      c.innerHTML='<div class="tb-n">'+esc(b.name||'(unnamed)')+'</div><div class="tb-s">'+esc(lab[b.sound]||b.sound||'')+'</div>'
+        +'<button type="button" class="tb-play">▶ Play</button>'
+        +'<button type="button" class="tb-here" title="Play it on this phone, not on the reader">🎧 Play here</button>';
+      c.querySelector('.tb-play').onclick=function(e){
+        var btn=e.currentTarget, was=btn.innerHTML; btn.disabled=true; btn.textContent='…';
+        post('/api/band/play',{uid:b.uid}).then(function(r){ btn.textContent=(r&&r.ok===false)?'Busy — try again':'✨ Playing'; })
+          .catch(function(){ btn.textContent='Could not reach it'; })
+          .then(function(){ setTimeout(function(){ btn.innerHTML=was; btn.disabled=false; },2000); });
+      };
+      c.querySelector('.tb-here').onclick=function(e){
+        var btn=e.currentTarget, was=btn.innerHTML; btn.disabled=true; btn.textContent='…';
+        fetch('/api/band/preview?uid='+encodeURIComponent(b.uid)).then(function(r){ return r.json(); }).then(function(j){
+          if(!j.ok){ btn.textContent='Nothing to play'; return; }
+          if(window.__mmHere) window.__mmHere.pause();
+          var a=new Audio('/api/file?path='+encodeURIComponent(j.path)); window.__mmHere=a; btn.textContent='Playing';
+          return a.play().catch(function(){ btn.textContent='Browser blocked it'; });
+        }).catch(function(){ btn.textContent='Failed'; })
+        .then(function(){ setTimeout(function(){ btn.innerHTML=was; btn.disabled=false; },2000); });
+      };
+      grid.appendChild(c);
+    });
+  }
+  function drawStatus(){
+    fetch('/api/check',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+      var m=(d.busy?'Checking for updates…':(d.last&&d.last.msg)||'');
+      if(m) st.textContent='Updates: '+m;
+    }).catch(function(){});
+  }
+  function load(){
+    fetch('/api/occasions',{cache:'no-store'}).then(function(r){ return r.json(); }).then(drawNext)
+      .catch(function(){ nx.innerHTML='<span class="hint">Could not reach the reader.</span>'; });
+    fetch('/api/bands',{cache:'no-store'}).then(function(r){ return r.json(); }).then(drawBands)
+      .catch(function(){ grid.innerHTML='<span class="hint">Could not reach the reader.</span>'; });
+    drawStatus(); loaded=true;
+  }
+  function maybe(){ var p=document.querySelector('.panel[data-tab="today"]'); if(p&&!p.hidden) load(); }
+  window.addEventListener('hashchange',maybe);
+  document.getElementById('tabs').addEventListener('click',function(){ setTimeout(maybe,0); });
+  maybe();
 })();
 </script>
 </body></html>
