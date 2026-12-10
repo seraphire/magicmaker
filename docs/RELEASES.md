@@ -4,6 +4,27 @@ One entry per published firmware, newest first. Each entry is also the body of
 its GitHub release (seraphire/magicmaker), so write it for the people who own
 a reader, not for us.
 
+## 2.0.3 (10 December 2026)
+
+MagicMaker 2.0.3: steadier on weaker power supplies, and easier Wi-Fi setup. Installs over the air on units running 2.0.0 or later. Nothing else about the reader changes.
+
+### Steadier start-up
+- Wi-Fi now starts at a lower transmit power and steps up to full power over the first second, so range is the same once it is running.
+- The setup network (the one you join after "release the button") stays at a lower power. Your phone is in the same room, so it doesn't need full power.
+- While Wi-Fi starts, the lights stay dark and then fade back in, and sounds wait until a couple of seconds after it has started. The lights, the speaker and the radio no longer draw their peaks at the same moment.
+- Why: a reader on a weaker supply could restart the moment the setup network came up and it began to say the web address. On our test reader this happened every time in setup mode, even from a computer's USB port. With 2.0.3 it did not happen once.
+
+### Setup prompts
+- In setup, the "visit 192.168.4.1" reminder now leaves about 15 seconds of quiet between repeats. Before, the repeats came almost back to back.
+
+### Wi-Fi network name
+- The network name no longer has to match the router's capitals. Type "home wifi" and the reader joins "Home WiFi", and saves it the way the router spells it. Stray spaces at either end are ignored too.
+- If two nearby networks differ only in capitals, the reader joins exactly what was typed, as before.
+
+### If you build your own
+- Fit a **1000 µF low-ESR electrolytic capacitor (10 V or higher)** across 5 V and ground at the power star point, where the LED strip is fed. It covers the short current burst of a Wi-Fi transmit, which no supply rating fixes. A smaller capacitor works from a computer's USB port but can restart the reader on a fast-charge brick.
+- The firmware changes above make a unit more tolerant, but they do not replace the capacitor.
+
 ## 2.0.2 (9 December 2026)
 
 MagicMaker 2.0.2: a new look for the settings pages. Installs over the air on units running 2.0.0 or 2.0.1. Only the pages changed; the reader's behaviour is the same as 2.0.1.

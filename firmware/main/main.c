@@ -77,6 +77,7 @@ static volatile bool s_boot_moment_done = false; // loop -> network task: greeti
 // Repeating the setup address to a phone that has joined but not found the page.
 static int     s_visit_said   = 0;   // times said since this phone joined
 static int64_t s_visit_due_us = 0;   // earliest time to say it again
+static bool    s_visit_ending = false; // said; start the gap when the clip ends
 
 // The assignable sound pool + per-sound animation now live in sounds.c (shared
 // with the web band-manager so the two never drift). These shims keep the rest
@@ -546,6 +547,14 @@ static net_state_t provision(bool setup_mode)
 
     if (!setup_mode && appcfg_has_wifi(&cfg)) {
         if (wifi_connect_sta(cfg.wifi_ssid, cfg.wifi_password, WIFI_STA_TIMEOUT_MS)) {
+            // Joined under the router's own capitals: keep that spelling, so
+            // the page shows the real name and the next boot needs no fixing.
+            const char *air = wifi_diag()->on_air;
+            if (air[0] && strcmp(air, cfg.wifi_ssid) != 0) {
+                snprintf(cfg.wifi_ssid, sizeof(cfg.wifi_ssid), "%s", air);
+                appcfg_save(&cfg);
+                ESP_LOGI(TAG, "saved the network name as the router spells it: '%s'", air);
+            }
             online_setup(&cfg);
             return NET_ONLINE;
         }
@@ -1194,6 +1203,16 @@ static void migrate_after_confirm(void)
     person_migrate();         // generated birthdays off the old 21-day lead
 }
 
+#if WIFI_ENABLE
+// Audio waits while the radio starts and for a moment after (2.0.3).
+static bool radio_wants_quiet(void)
+{
+    if (wifi_radio_settling()) return true;
+    int ms = wifi_radio_settled_ms();
+    return ms > 0 && ms < AUDIO_AFTER_RADIO_MS;
+}
+#endif
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "=== MagicMaker ===");
@@ -1270,6 +1289,9 @@ void app_main(void)
     trigger_init();
     s_main_task = xTaskGetCurrentTaskHandle();  // only this task may poll the reader
     leds_set_abort_check(moment_interrupted);   // a new tap cuts a moment short
+#if WIFI_ENABLE
+    audio_set_hold_check(radio_wants_quiet);    // no amp peak on the radio's start (2.0.3)
+#endif
 #if PROG_ENABLE
     prog_button_init();
 #endif
@@ -1574,20 +1596,24 @@ void app_main(void)
         }
         if (s_setup_mode && wifi_ap_client_joined()) {  // phone joined the setup AP
             portal_clear_page_seen();                  // this one hasn't found it yet
-            s_visit_said   = 0;
-            s_visit_due_us = 0;                        // speak as soon as audio is free
+            s_visit_said   = 0;                        // a fresh three for this phone; the
+                                                       // gap still runs, so no back-to-back take
         }
         // Say the address again while nobody has actually opened the page. Not on
         // a plain timer: portal_page_seen() goes true the moment a browser lays
         // the page out, so this shuts up on its own the instant they arrive -
         // whether the captive sheet popped by itself or they typed the IP.
         // Reciting an address at someone already reading it is worse than silence.
+        if (s_setup_mode && s_visit_ending && !audio_is_playing()) {
+            s_visit_ending = false;                    // clip done: now the quiet gap
+            s_visit_due_us = esp_timer_get_time() + (int64_t)VISIT_PROMPT_GAP_MS * 1000;
+        }
         if (s_setup_mode && s_visit_said < VISIT_PROMPT_MAX && !portal_page_seen()) {
             int64_t now = esp_timer_get_time();
-            if (now >= s_visit_due_us && !audio_is_playing()) {
+            if (!s_visit_ending && now >= s_visit_due_us && !audio_is_playing()) {
                 audio_play(PROMPT_VISIT_SITE);         // "visit 192.168.4.1 to continue"
                 s_visit_said++;
-                s_visit_due_us = now + (int64_t)VISIT_PROMPT_GAP_MS * 1000;
+                s_visit_ending = true;
             }
         }
 #endif
@@ -1844,8 +1870,22 @@ void app_main(void)
             // reader re-fires immediately and taps appear to queue up.
             if (!s_pending) trigger_flush();
         } else {
+#if WIFI_ENABLE
+            // The radio is starting: dark for that second, so the strip's
+            // draw never lands on its transmit burst, then a fade back in
+            // rather than a snap (2.0.3: a unit on a fast-charge brick reset
+            // as its setup hotspot came up).
+            static bool was_settling = false;
+            bool settling = wifi_radio_settling();
+            if (was_settling && !settling) leds_soft_start(LED_SOFT_START_MS);
+            was_settling = settling;
+#endif
 #if PROG_ENABLE
             if (s_hold_stage) leds_hold_cue(s_hold_stage);   // holding for program mode
+            else
+#endif
+#if WIFI_ENABLE
+            if (settling) leds_off();
             else
 #endif
             if (s_setup_mode)      leds_setup_step();         // sitting in setup/AP mode (cyan)

@@ -1,4 +1,6 @@
 #include "wifi.h"
+#include "ssidmatch.h"
+#include "esp_timer.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +32,9 @@ static bool     s_ever_connected = false;         // got an IP at least once thi
 static bool     s_keep_retrying  = false;         // provisioned-but-offline: retry forever
 static bool     s_switching      = false;         // leaving one network for another, on purpose
 static bool     s_started        = false;         // esp_wifi_start() has been called
+static volatile bool s_settling  = false;         // radio starting: see wifi_radio_settling()
+static int64_t  s_settling_since = 0;             // esp_timer_get_time() when it was set
+static int64_t  s_settled_us     = 0;             // ... and when the ramp last finished
 static char     s_mdns_host[32] = { 0 };          // actual advertised <host> (no .local)
 static wifi_diag_t s_diag;                        // see wifi.h
 static char     s_scan_txt[1024];                 // last scan, as pasteable text
@@ -176,6 +181,78 @@ const char *wifi_diag_verdict(void)
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// Transmit power: start low, then step up
+//
+// Power drops to 11 dBm the moment the radio is running (wifi_tx_start_low),
+// so its first bursts - probe requests, the hotspot's first beacons - draw
+// less from the supply. Then it steps up to full so range is unchanged. Not
+// done with the sdkconfig ceiling (CONFIG_ESP_PHY_MAX_WIFI_TX_POWER): that
+// also caps every later esp_wifi_set_max_tx_power() - tried on the bench,
+// 10 Dec 2026, and the ramp stayed at 11 dBm. Bench, 10 Dec 2026: magic.local reset as its setup hotspot
+// came up on a Qi/fast-charge brick, and not on a PC port.
+// ---------------------------------------------------------------------------
+// Never longer than WIFI_SETTLE_MAX_MS, whatever happens to the code that
+// should clear it: dark LEDs and held audio are a cost, not a state to get
+// stuck in.
+#define WIFI_SETTLE_MAX_MS 5000
+static void settling_begin(void)
+{
+    s_settling_since = esp_timer_get_time();
+    s_settling = true;
+}
+int wifi_radio_settled_ms(void)
+{
+    if (wifi_radio_settling() || !s_settled_us) return 0;
+    int64_t ms = (esp_timer_get_time() - s_settled_us) / 1000;
+    return ms > 1000000 ? 1000000 : (int)ms;
+}
+bool wifi_radio_settling(void)
+{
+    return s_settling &&
+           esp_timer_get_time() - s_settling_since < (int64_t)WIFI_SETTLE_MAX_MS * 1000;
+}
+
+static void wifi_tx_ramp_up(int8_t target)
+{
+    static const int8_t steps[] = { 56, 68, WIFI_TX_FULL_QDBM };
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        if (steps[i] > target) {
+            vTaskDelay(pdMS_TO_TICKS(WIFI_TX_RAMP_STEP_MS));
+            esp_wifi_set_max_tx_power(target);
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(WIFI_TX_RAMP_STEP_MS));
+        esp_err_t rc = esp_wifi_set_max_tx_power(steps[i]);
+        if (rc != ESP_OK) {
+            ESP_LOGW(TAG, "tx power step %d failed: %s", steps[i], esp_err_to_name(rc));
+            s_settled_us = esp_timer_get_time();
+            s_settling = false;
+            return;
+        }
+    }
+    int8_t now = 0;
+    esp_wifi_get_max_tx_power(&now);
+    ESP_LOGI(TAG, "tx power up to %.2f dBm (started at %.2f)", now / 4.0, WIFI_TX_START_QDBM / 4.0);
+    s_settled_us = esp_timer_get_time();
+    s_settling = false;
+}
+
+// Right after esp_wifi_start(): the API refuses before it (NOT_STARTED).
+static void wifi_tx_start_low(void)
+{
+    esp_err_t rc = esp_wifi_set_max_tx_power(WIFI_TX_START_QDBM);
+    if (rc != ESP_OK) ESP_LOGW(TAG, "tx power start-low failed: %s", esp_err_to_name(rc));
+}
+
+// Before a stop/start: drop back to the start level, so the next start does
+// not inherit full power from this run. Fails harmlessly if not started.
+static void wifi_tx_drop(void)
+{
+    if (s_started) esp_wifi_set_max_tx_power(WIFI_TX_START_QDBM);
+}
+
 // ---------------------------------------------------------------------------
 // The scan
 //
@@ -196,12 +273,15 @@ void wifi_scan_report(const char *want_ssid)
     // Start a station just long enough to look around; whoever called us next
     // (wifi_start_ap) stops it again on its way past.
     if (!s_started) {
+        settling_begin();                  // whoever runs next (join or AP) clears it
         esp_wifi_set_mode(WIFI_MODE_STA);
         if (esp_wifi_start() != ESP_OK) {
             ESP_LOGW(TAG, "cannot start the radio to scan");
+            s_settling = false;
             return;
         }
         s_started = true;
+        wifi_tx_start_low();
     }
 
     wifi_scan_config_t sc = {
@@ -221,6 +301,7 @@ void wifi_scan_report(const char *want_ssid)
     }
     s_diag.scanned   = false;
     s_diag.ssid_seen = false;
+    s_diag.on_air[0] = '\0';
     s_diag.aps_seen  = 0;
     s_scan_txt[0]    = '\0';
 
@@ -256,11 +337,22 @@ void wifi_scan_report(const char *want_ssid)
                  country.schan + country.nchan - 1,
                  country.policy == WIFI_COUNTRY_POLICY_AUTO ? "auto" : "manual");
 
+    // Which of these did they mean? Exact first; otherwise the one name that
+    // differs only in case (Ben, 10 Dec 2026: the bench would not join until
+    // the name was typed over serial with the router's exact capitals).
+    const char *names[24];
+    for (int i = 0; i < n; i++) names[i] = (const char *)aps[i].ssid;
+    const char *target = ssid_pick(want_ssid, names, n);
+    if (target && strcmp(target, want_ssid) != 0) {
+        snprintf(s_diag.on_air, sizeof(s_diag.on_air), "%s", target);
+        ESP_LOGW(TAG, "scan: '%s' is on air as '%s' - joining that spelling",
+                 want_ssid, target);
+    }
+
     ESP_LOGI(TAG, "scan: %u network(s)  (2.4 GHz only - this radio has no 5 GHz)", n);
     for (int i = 0; i < n; i++) {
         const wifi_ap_record_t *a = &aps[i];
-        bool mine = want_ssid && want_ssid[0] &&
-                    strcmp((const char *)a->ssid, want_ssid) == 0;
+        bool mine = target && strcmp((const char *)a->ssid, target) == 0;
         ESP_LOGI(TAG, "  %c ch%-3d %4d dBm  %-18s %s/%s  %.32s%s",
                  mine ? '>' : ' ', a->primary, a->rssi,
                  wifi_auth_name(a->authmode),
@@ -297,8 +389,8 @@ void wifi_scan_report(const char *want_ssid)
                      wifi_auth_name(s_diag.authmode),
                      wifi_cipher_name(s_diag.pairwise), wifi_cipher_name(s_diag.group));
         else
-            ESP_LOGW(TAG, "scan: '%s' NOT FOUND. Check the name (it is "
-                          "case-sensitive) and that the network offers 2.4 GHz.",
+            ESP_LOGW(TAG, "scan: '%s' NOT FOUND. Check the spelling and that "
+                          "the network offers 2.4 GHz.",
                      want_ssid);
     }
 }
@@ -515,8 +607,10 @@ bool wifi_connect_sta(const char *ssid, const char *pass, int timeout_ms)
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+    if (!s_started) settling_begin();  // LEDs dark, audio waits: see wifi_tx_ramp_up
     ESP_ERROR_CHECK(esp_wifi_start());
     s_started = true;
+    wifi_tx_start_low();
 
 #if WIFI_DIAG_NO_POWERSAVE
     // The modem stays awake (see config.h for why: a dozing modem misses the
@@ -530,6 +624,16 @@ bool wifi_connect_sta(const char *ssid, const char *pass, int timeout_ms)
     log_sta_config(&wc);
     wifi_scan_report(ssid);        // is it even on the air, and on our band?
 
+    // Typed in another case: join the router's own spelling. The scan has to
+    // come first, so the config is set again here, before the connect.
+    if (s_diag.on_air[0]) {
+        memset(wc.sta.ssid, 0, sizeof(wc.sta.ssid));
+        strncpy((char *)wc.sta.ssid, s_diag.on_air, sizeof(wc.sta.ssid) - 1);
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+        ssid = s_diag.on_air;
+    }
+
+    wifi_tx_ramp_up(WIFI_TX_FULL_QDBM);   // scanned at low power; join at full
     ESP_LOGI(TAG, "Joining '%s' (timeout %d ms)...", ssid, timeout_ms);
     try_connect("boot join");
 
@@ -575,6 +679,7 @@ void wifi_start_ap(const char *ap_ssid)
 {
     if (!s_inited) wifi_init();
 
+    wifi_tx_drop();                                 // the AP starts low too
     esp_wifi_stop();                                // clean switch out of STA if it ran
     s_started = false;
 
@@ -587,10 +692,13 @@ void wifi_start_ap(const char *ap_ssid)
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wc));
+    settling_begin();                               // LEDs dark, audio waits
     ESP_ERROR_CHECK(esp_wifi_start());
     s_started = true;
+    wifi_tx_start_low();
 
     ap_offer_self_as_dns();
+    wifi_tx_ramp_up(WIFI_TX_AP_QDBM);   // the phone is in the same room
 
     ESP_LOGI(TAG, "SoftAP '%s' up - join it, then browse to 192.168.4.1", ap_ssid);
 }

@@ -746,6 +746,11 @@ static void play_file(const char *want)
 // ---------------------------------------------------------------------------
 // The one task that owns I2S: play a queued file, otherwise stream silence.
 // ---------------------------------------------------------------------------
+// Something that wants playback held off for a moment (the radio starting -
+// see audio_set_hold_check in audio.h). NULL = never hold.
+static bool (*s_hold_check)(void) = NULL;
+void audio_set_hold_check(bool (*fn)(void)) { s_hold_check = fn; }
+
 static void audio_task(void *arg)
 {
     const int SIL_FRAMES = 256;
@@ -758,6 +763,11 @@ static void audio_task(void *arg)
             s_playing = true;
             s_stop_req = false;     // clear here: a stop only kills the clip it
                                     // was aimed at, never the next one
+            // Don't start the amp while the radio is starting: the two peaks
+            // together browned out a unit on a soft supply (2.0.3). Bounded,
+            // so a hold that never clears costs ~4 s, not the clip.
+            for (int i = 0; s_hold_check && s_hold_check() && i < 80; i++)
+                vTaskDelay(pdMS_TO_TICKS(50));
             play_file(path);
 
             // Only drop the flag once nothing is queued behind this clip.

@@ -18,6 +18,15 @@ void wifi_init(void);
 // an IP. Returns true if connected (got IP), false on timeout/auth failure.
 bool wifi_connect_sta(const char *ssid, const char *pass, int timeout_ms);
 
+// True from just before the radio starts until its transmit power has been
+// stepped up to full (about a second). The LEDs stay dark and new audio waits
+// while it is true, so their peaks never land on the radio's (2.0.3).
+bool wifi_radio_settling(void);
+
+// Milliseconds since the radio last finished settling (0 while settling or if
+// it never has). Lets audio leave a gap after the radio, not just during it.
+int wifi_radio_settled_ms(void);
+
 // Start a SoftAP named `ap_ssid` (open network) for phone-based setup.
 void wifi_start_ap(const char *ap_ssid);
 
@@ -91,6 +100,8 @@ typedef struct {
     int      attempts;     // esp_wifi_connect() calls this boot
     bool     got_ip;       // held an IP at least once this boot
     char     ssid[33];     // what we were trying to join
+    char     on_air[33];   // the router's own spelling when the name was typed
+                           // in another case (ssidmatch.h); "" = no correction
 } wifi_diag_t;
 
 // The live record. Never NULL; zeroed until something has happened.

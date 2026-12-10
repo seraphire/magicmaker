@@ -12,6 +12,7 @@
 #include "esp_random.h"
 #include "esp_log.h"
 #include "esp_system.h"   // esp_reset_reason() - the brownout latch below
+#include "esp_timer.h"    // leds_soft_start
 #include "store.h"        // store_get_flag/store_set_flag - where the latch lives
 
 static const char *TAG = "leds";
@@ -202,6 +203,13 @@ static inline uint8_t dim(uint32_t c) { return (uint8_t)(c * LED_BRIGHTNESS / 25
 #define LED_BOD_CAP_DEFAULT 96
 
 static volatile uint8_t s_bod_cap = 0;   // 0 = not latched, no ceiling
+static volatile int     s_soft_ms = 0;   // soft-start window, 0 = off (leds_soft_start)
+static int64_t          s_soft_t0 = 0;
+void leds_soft_start(int ms)
+{
+    s_soft_t0 = esp_timer_get_time();
+    s_soft_ms = ms;
+}
 
 // Shadow of what's on the strip. led_strip has no read-back, and fading out
 // means starting from whatever the last animation happened to leave showing -
@@ -223,6 +231,16 @@ static inline void px(int idx, uint8_t r, uint8_t g, uint8_t b)
     // animation reaches the strip - including ones not written yet, which is
     // the point. The shadow is capped too, so a later fade reads a capped
     // frame and cannot push an uncapped one back out.
+    // Soft start (leds_soft_start): every colour scaled up from black over a
+    // short window, so the strip never snaps to full draw in one frame.
+    if (s_soft_ms) {
+        int64_t el = (esp_timer_get_time() - s_soft_t0) / 1000;
+        if (el >= s_soft_ms) s_soft_ms = 0;
+        else {
+            uint32_t k = (uint32_t)(el * 255 / s_soft_ms);
+            r = (uint8_t)(r * k / 255); g = (uint8_t)(g * k / 255); b = (uint8_t)(b * k / 255);
+        }
+    }
     uint8_t cap = s_bod_cap;
     if (cap) {
         if (r > cap) r = cap;

@@ -253,3 +253,8 @@ uint8_t leds_brownout_cap(void);
 // so on exactly the supply that is about to fail again. Writes NVS only when
 // the value actually changes.
 void leds_brownout_set_cap(uint8_t cap);
+
+// Fade every animation in from black over `ms` (2.0.3). Used as the radio
+// finishes starting, so the strip's draw comes back gradually rather than in
+// the same instant the transmitter reaches full power.
+void leds_soft_start(int ms);

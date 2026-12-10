@@ -129,3 +129,8 @@ uint8_t audio_level(void);
 // loops check this between buffer writes, so a long clip stops promptly instead
 // of running to the end. A later audio_play() is unaffected.
 void audio_stop(void);
+
+// Ask before starting each clip: while fn() returns true, playback waits (at
+// most ~2 s). main.c points it at wifi_radio_settling() so the amp's peak
+// never lands on the radio's start-up burst. NULL = never wait.
+void audio_set_hold_check(bool (*fn)(void));

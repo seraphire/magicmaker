@@ -331,11 +331,12 @@
 #define PROMPT_VISIT_SITE "/spiffs/sys/prompt/browse-magicmaker.wav" // "visit 192.168.4.1..."
 
 // The address prompt repeats while nobody has actually opened the page (see
-// portal_page_seen). Three times across ~40 s, then silence - if that hasn't
-// landed it, more talking won't. The gap is measured from the start of the clip
-// (~10 s), so it's about ten seconds of quiet between takes.
+// portal_page_seen). Three times, then silence - if that hasn't landed it,
+// more talking won't. The gap is QUIET time, counted from the END of the clip
+// (2.0.3: it was counted from the start, and the clip is ~12.6 s, so Ben heard
+// the takes almost back to back). A phone joining no longer cuts it short.
 #define VISIT_PROMPT_MAX     3
-#define VISIT_PROMPT_GAP_MS  20000
+#define VISIT_PROMPT_GAP_MS  15000
 
 // OTA voice. update-start/failed play only for *user-initiated* installs (web
 // upload, ota-url); update-done plays on the next boot after one. Manifest-
@@ -411,6 +412,25 @@
 // second round of ACKs are most of what a phone loads from this reader.
 #define WIFI_DIAG_NO_POWERSAVE 1
 
+// Radio start-up current (2.0.3). wifi.c drops transmit power to the start
+// level as soon as the radio is running and steps it up to full, one step per WIFI_TX_RAMP_STEP_MS. Units: 0.25 dBm, as
+// esp_wifi_set_max_tx_power() takes them (80 = 20 dBm, the chip's maximum).
+// Why: a soft supply (a Qi/fast-charge brick, bench 10 Dec 2026) browned out
+// on the TX burst as the setup hotspot came up.
+#define WIFI_TX_START_QDBM    44      // 11 dBm
+#define WIFI_TX_FULL_QDBM     80      // 20 dBm
+#define WIFI_TX_RAMP_STEP_MS  250
+// The setup hotspot stops at 15 dBm: the phone setting it up is in the same
+// room, and full power cost the bench a brownout the moment the "visit
+// 192.168.4.1" prompt started (2.0.2 too, on a PC USB port, 3 of 3 tries).
+#define WIFI_TX_AP_QDBM       60
+// Sounds wait this long after the radio settles, not only while it does.
+#define AUDIO_AFTER_RADIO_MS  2000
+// After the radio settles, the lights fade back in over this long instead of
+// snapping on. Bench 10 Dec 2026: snapping the setup cyan on at the moment the
+// hotspot reached 20 dBm browned the unit out even on a PC USB port.
+#define LED_SOFT_START_MS     1500
+
 // Setup / recovery is entered by holding the program button *through power-on*
 // (like a DFU combo): opens the SoftAP portal with firmware upload + manifest
 // editing, keeping all saved settings. A plain boot stays locked. Reboot exits.
@@ -464,7 +484,7 @@
 // 1.5.0 would have accepted a pack it cannot use, installed all 167 files, and
 // then gone quiet in the ways that are hardest to see. Same number, different
 // firmware, is how that happens.
-#define FW_VERSION           "2.0.2"
+#define FW_VERSION           "2.0.3"
 // The shape of storage tree this image's own data partition image carries - the
 // layout number from docs/upgrade-staging.md §3.1 (1 = v1's flat cd/ +
 // Program/, 2 = sys/ + pak/<n>/ + my/). Informational only (the CLI prints it

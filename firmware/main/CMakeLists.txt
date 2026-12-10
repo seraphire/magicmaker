@@ -14,7 +14,7 @@ idf_component_register(
         "cli.c"
         "ntp.c"
         "ota.c"
-        "verscmp.c" "feedid.c" "cdpress.c" "pulsenv.c"
+        "verscmp.c" "feedid.c" "cdpress.c" "pulsenv.c" "ssidmatch.c"
         "webota.c"
         "assets.c"
         "countdown.c"
