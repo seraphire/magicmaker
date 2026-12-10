@@ -22,7 +22,7 @@ MagicMaker 2.0.3: steadier on weaker power supplies, and easier Wi-Fi setup. Ins
 - If two nearby networks differ only in capitals, the reader joins exactly what was typed, as before.
 
 ### If you build your own
-- Fit a **1000 µF low-ESR electrolytic capacitor (10 V or higher)** across 5 V and ground at the power star point, where the LED strip is fed. It covers the short current burst of a Wi-Fi transmit, which no supply rating fixes. A smaller capacitor works from a computer's USB port but can restart the reader on a fast-charge brick.
+- Fit a **1000 µF low-ESR electrolytic capacitor (10 V or higher)** across 5 V and ground at the power star point, where the LED strip is fed. It covers the short current burst of a Wi-Fi transmit, which no supply rating fixes. With a smaller one, a weaker supply such as a fast-charge brick can restart the reader.
 - The firmware changes above make a unit more tolerant, but they do not replace the capacitor.
 
 ## 2.0.2 (9 December 2026)
