@@ -1,13 +1,13 @@
 {
   "manifest_url": "https://raw.githubusercontent.com/seraphire/magicmaker/ota/manifest.json",
   "firmware": {
-    "version": "2.0.2",
-    "url": "https://github.com/seraphire/magicmaker/releases/download/v2.0.2/firmware.bin",
-    "sha256": "b49cb2cb3fac3ef3a5fecba160529aa9b82d070ef7d110f9286615d134fef4fd",
-    "sig": "MEUCICOiFAiaFe3B4FOKlvz4BwATf/gjEIP//VGpVK8/Oe2WAiEAr/cCtRc3it6jfFwgG3gmWQh6wOa11wvImGu+rssFnsY="
+    "version": "2.0.3",
+    "url": "https://github.com/seraphire/magicmaker/releases/download/v2.0.3/firmware.bin",
+    "sha256": "c5bed9d61b6dc698357fd1cf971294f6c7c9b6bae4fad9055b92e829e94a003e",
+    "sig": "MEYCIQDdpH8br9NmrK7r7sDM7DJ2YHd9ay+Kfs8aXwG63XD56AIhANw55/UiflFlFBIx87y3hApZF55BbFmc5+DjFGKJG3l3"
   },
   "assets": {
-    "base_url": "https://raw.githubusercontent.com/seraphire/magicmaker/v2.0.2/firmware/spiffs/",
+    "base_url": "https://raw.githubusercontent.com/seraphire/magicmaker/v2.0.3/firmware/spiffs/",
     "files": [
       { "path": "www/index.html", "sha256": "6d46961981d32377232f581c4449565ea8e3fb4340577133af2e396eb20fa657", "bytes": 188671 }
     ]
