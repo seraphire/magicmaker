@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS
-        "main.c"
+        "main.c" "bootlog.c"
         "audio.c" "audiovar.c"
         "leds.c"
         "trigger.c"

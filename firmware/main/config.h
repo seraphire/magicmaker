@@ -469,6 +469,12 @@
 // re-checks the manifest (updates land without waiting for a reboot). Wi-Fi self-
 // heals separately (see wifi.c). 6 h is plenty for drift and polite for polling.
 #define HOUSEKEEP_PERIOD_MS  (6 * 60 * 60 * 1000)
+// The full pack check (every file, not just the version) that start-up used
+// to run: this long after start-up instead, out of the way of the first taps.
+#define VERIFY_DELAY_MS      (10 * 60 * 1000)
+// Longest a tap after power-on can get the "too early" answer (red blinks and
+// a tone) while the start-up checks run. Normally they finish well before.
+#define EARLY_WINDOW_MAX_MS  (60 * 1000)
 
 // ===========================================================================
 // OTA / update  (Stages 3-6). The manifest + firmware host are set later; for
@@ -484,7 +490,7 @@
 // 1.5.0 would have accepted a pack it cannot use, installed all 167 files, and
 // then gone quiet in the ways that are hardest to see. Same number, different
 // firmware, is how that happens.
-#define FW_VERSION           "2.0.3"
+#define FW_VERSION           "2.0.4"
 // The shape of storage tree this image's own data partition image carries - the
 // layout number from docs/upgrade-staging.md §3.1 (1 = v1's flat cd/ +
 // Program/, 2 = sys/ + pak/<n>/ + my/). Informational only (the CLI prints it

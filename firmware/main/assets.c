@@ -28,6 +28,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"   // assets_heavy_lock()'s recursive mutex
 
+// Longest a sync waits for a clip to end before carrying on anyway.
+#define SYNC_AUDIO_WAIT_MS 15000
+
 static const char *TAG = "assets";
 
 // See the www-local note in the fetch path below, and SHIPPING. RAM only: a
@@ -323,6 +326,10 @@ bool assets_json_well_formed(const char *s)
 // below. PSRAM stays reserved for the voice assistant, so this is the fix.
 static ir_table_t *installed_load(void)
 {
+    // Reading the record is a run of flash reads, and every flash read pauses
+    // the other core too - the decoder with it (bench, 14 Dec: one 231 ms
+    // stall, 7 dropouts, right here). Let a playing clip finish first.
+    audio_wait_quiet(SYNC_AUDIO_WAIT_MS);
     s_installed_ok = true;
     s_installed_oom = false;
     ir_table_t *t = NULL;
@@ -378,6 +385,10 @@ static ir_table_t *installed_load(void)
 static bool installed_save(ir_table_t *t)
 {
     size_t bytes = 0;
+    // A save erases flash, which stalls everything running from it - the
+    // audio decoder included. Let a clip finish first (bounded: a reader
+    // played on a loop must still get its record written).
+    audio_wait_quiet(SYNC_AUDIO_WAIT_MS);
     switch (ir_save(t, INSTALLED_PATH, INSTALLED_TMP, INSTALLED_MAX, &bytes)) {
     case IR_SAVED:
         if (bytes > INSTALLED_WARN)
@@ -696,6 +707,7 @@ static bool seen_has(const char *rel)
 
 static void tomb_reclaim_walk(const char *rel, int depth, size_t want, size_t *freed)
 {
+    if (depth == 0) audio_wait_quiet(SYNC_AUDIO_WAIT_MS);   // flash reads, see installed_load()
     if (depth > TOMB_WALK_DEPTH || *freed >= want) return;
 
     // Joined with memcpy and an explicit length check, not snprintf, for the
@@ -837,6 +849,10 @@ static int sync_one(const char *base_url, cJSON *entry, ir_table_t *installed, b
     // immediately below still has the last word on whether they are the right
     // ones. Reached only when the record did NOT short-circuit above, which is
     // guaranteed for a retired file: retiring drops its record entry.
+    // Real work from here on - a hash, a rename, a download, a write. Step
+    // around a clip that is playing rather than through it: the read lock and
+    // the flash erases are what made start-up speech stutter.
+    audio_wait_quiet(SYNC_AUDIO_WAIT_MS);
     tomb_take(path);
 
     char full[192];
@@ -1270,6 +1286,7 @@ static void retire_count(const char *key, void *ctx)
 
 static void retire_unlisted(void)
 {
+    audio_wait_quiet(SYNC_AUDIO_WAIT_MS);   // a directory walk: flash reads, see installed_load()
     if (!s_seen_open || s_seen_n == 0) return;    // no view, or an empty one
 
     ir_table_t *t = installed_load();
@@ -1349,6 +1366,7 @@ static void sweep_dir(const char *rel, sweep_ctx_t *c)
 
 static void names_sweep(void)
 {
+    audio_wait_quiet(SYNC_AUDIO_WAIT_MS);   // a directory walk: flash reads, see installed_load()
     if (!namekeep_ready()) return;
 
     DIR *pd = opendir(MOUNT "/pak");

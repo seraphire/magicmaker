@@ -1,4 +1,5 @@
 #include "portal.h"
+#include "bootlog.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -4425,6 +4426,51 @@ static esp_err_t api_reboot(httpd_req_t *req)
     return r;
 }
 
+// ===========================================================================
+// GET /api/log[?part=boot|clips|recent] -> the in-memory log (bootlog.c) as
+// text. Same access as every other GET on this page: the LAN. It holds the
+// same URLs /api/packs and /api/feeds already show, nothing more.
+//
+// POST /api/log  action=clear -> empty the recent ring and clip lines once
+// they have been downloaded (the boot section stays pinned).
+// POST /api/log  tag=<log tag or *>&level=<none|error|warn|info|debug|verbose>
+// -> more (or less) detail for one area until the next restart. Never saved:
+// a reader left chatty forever is a reader that fills its own log.
+static esp_err_t api_log_get(httpd_req_t *req)
+{
+    char q[48], part[16] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK)
+        httpd_query_key_value(q, "part", part, sizeof(part));
+    return bootlog_send(req, part);
+}
+
+static esp_err_t api_log_post(httpd_req_t *req)
+{
+    char body[96], tag[24] = "", lvl[12] = "", action[12] = "";
+    if (read_body(req, body, sizeof(body)) < 0) return ESP_FAIL;
+    if (form_get(body, "action", action, sizeof(action)) && strcmp(action, "clear") == 0) {
+        bootlog_clear();
+        ESP_LOGI(TAG, "log cleared from the web page (boot section kept)");
+        cJSON *root = cJSON_CreateObject();
+        cJSON_AddBoolToObject(root, "ok", true);
+        return send_json(req, root);
+    }
+    form_get(body, "tag", tag, sizeof(tag));
+    form_get(body, "level", lvl, sizeof(lvl));
+    static const char *names[] = { "none", "error", "warn", "info", "debug", "verbose" };
+    int level = -1;
+    for (int i = 0; i < 6; i++) if (strcmp(lvl, names[i]) == 0) level = i;
+    if (!tag[0] || level < 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "need tag and level (none|error|warn|info|debug|verbose)");
+        return ESP_OK;
+    }
+    esp_log_level_set(tag, (esp_log_level_t)level);
+    ESP_LOGW(TAG, "log level for '%s' set to %s until restart (web)", tag, names[level]);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "ok", true);
+    return send_json(req, root);
+}
+
 // POST /api/countdown/replay (uid) -> let this band play the countdown again today.
 // Change-detection poll. Deliberately tiny: this is the one endpoint that runs
 // every couple of seconds, so it answers "has anything happened?" in ~40 bytes
@@ -5789,7 +5835,7 @@ void portal_start(bool ap_mode)
     // 44: the storage browser's three routes made it exactly 40 (portal 36 +
     // webota 2... counted at registration, which logs any that do not fit),
     // and the last three raises all stopped at exactly what fit.
-    hc.max_uri_handlers = 52;          // page/assets/config/api + webota (50 in use)
+    hc.max_uri_handlers = 56;          // page/assets/config/api + webota (52 in use)
     if (ap_mode) hc.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&s_httpd, &hc) != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server failed to start");
@@ -5816,6 +5862,8 @@ void portal_start(bool ap_mode)
                                    (u)->uri, esp_err_to_name(_r)); \
     } while (0)
 
+    httpd_uri_t api_logg  = { .uri = "/api/log",              .method = HTTP_GET,  .handler = api_log_get };
+    httpd_uri_t api_logp  = { .uri = "/api/log",              .method = HTTP_POST, .handler = api_log_post };
     httpd_uri_t api_exp   = { .uri = "/api/export",           .method = HTTP_GET,  .handler = api_export_get };
     httpd_uri_t api_time  = { .uri = "/api/time",             .method = HTTP_POST, .handler = api_time_post };
     httpd_uri_t api_timeg = { .uri = "/api/time",             .method = HTTP_GET,  .handler = api_time_get };
@@ -5917,6 +5965,8 @@ void portal_start(bool ap_mode)
     REG(&api_stgp);
     REG(&api_chk);
     REG(&api_chkp);
+    REG(&api_logg);
+    REG(&api_logp);
 
     // Upload routes always exist; the gate decides if they do anything. In setup
     // mode we enable them; in normal mode they stay locked (403) until the

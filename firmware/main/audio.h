@@ -134,3 +134,12 @@ void audio_stop(void);
 // most ~2 s). main.c points it at wifi_radio_settling() so the amp's peak
 // never lands on the radio's start-up burst. NULL = never wait.
 void audio_set_hold_check(bool (*fn)(void));
+
+// Wait (up to max_ms) until nothing is playing or queued. For background work
+// that writes flash or leans on the filesystem - a pack sync - to step around
+// a clip rather than through it. True if audio went quiet in time.
+bool audio_wait_quiet(int max_ms);
+
+// Queue with audio_play(): a short two-note tone generated in memory, for a
+// tap that arrives before start-up has finished. Never touches storage.
+#define AUDIO_TONE_EARLY "tone:early"

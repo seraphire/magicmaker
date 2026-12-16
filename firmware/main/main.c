@@ -17,6 +17,7 @@
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_log.h"
+#include "bootlog.h"
 #include "mbedtls/bignum.h"   // crypto_warmup() - see its comment above app_main
 #include "mbedtls/platform.h" // mbedtls_platform_set_calloc_free - see tls_calloc()
 #include "esp_heap_caps.h"
@@ -154,6 +155,15 @@ static volatile bool s_startup_checks_done = true;
 static volatile bool s_housekeeping_busy   = false;
 
 bool app_startup_checks_done(void) { return s_startup_checks_done; }
+
+// A tap now gets the "too early" answer rather than its clip. Not in setup
+// mode (a different screen entirely), and never past EARLY_WINDOW_MAX_MS, so a
+// reader with no network still answers taps once it has given up waiting.
+static bool too_early(void)
+{
+    if (s_startup_checks_done || s_setup_mode) return false;
+    return esp_timer_get_time() < (int64_t)EARLY_WINDOW_MAX_MS * 1000;
+}
 bool app_housekeeping_busy(void)   { return s_housekeeping_busy; }
 
 // Just the flag. The rescan itself happens on the main loop - see app.h for
@@ -1012,6 +1022,7 @@ static void network_task(void *arg)
         s_online_pending = true;
     bool startup_checked = false;
     int  wake = HK_TIMER;             // what ended the last housekeep_sleep()
+    bool verify_owed = false;         // full pack walk not yet run this boot
 
     // Monitor + housekeeping for the long haul (months to the trip). While
     // offline we poll often for a (re)connect; once up we relax to the 6h period,
@@ -1021,7 +1032,8 @@ static void network_task(void *arg)
         // its check_for_updates() was skipped (remote hadn't released memory
         // in time) rather than actually run - a skip must retry soon, not
         // wait out a full 6h housekeeping period.
-        int delay_ms = (services_up && startup_checked) ? HOUSEKEEP_PERIOD_MS : 30000;
+        int delay_ms = (services_up && startup_checked)
+                       ? (verify_owed ? VERIFY_DELAY_MS : HOUSEKEEP_PERIOD_MS) : 30000;
         if (wifi_is_connected()) {
             if (!services_up) {            // joined only after a delayed reconnect
                 device_config_t cfg;
@@ -1059,7 +1071,11 @@ static void network_task(void *arg)
                                               // checked here, check_for_updates()
                                               // guards its own heavy calls (ota.c,
                                               // assets.c) individually.
-                bool ran = check_for_updates("startup", true, NULL);   // verify the bank while we're here
+                // Trust the pack version, as the periodic check does. Walking
+                // every file at power-on took ~35 s of downloads and filesystem
+                // work right when people first tap - that is what stuttered.
+                // The full walk still happens, a few minutes later (below).
+                bool ran = check_for_updates("startup", false, NULL);
                 names_note();
 
                 // The calendars, after the bank. Order matters both ways round:
@@ -1072,6 +1088,8 @@ static void network_task(void *arg)
                 s_housekeeping_busy = false;
                 if (ran) {
                     startup_checked = true;
+                    verify_owed = true;              // the full file walk, later
+                    delay_ms = VERIFY_DELAY_MS;
                     s_startup_checks_done = true;   // remote.c's gate - see app.h;
                                                      // becomes true only once the
                                                      // check actually ran (or we're
@@ -1098,7 +1116,14 @@ static void network_task(void *arg)
                 // doesn't leave the device with no date at all (#63). Here
                 // rather than on the tap path: this is a flash write.
                 ntp_remember_now();
-                bool ran = check_for_updates(wake == HK_NAMES ? "names" : "periodic", false, NULL); // routine: trust the pack version
+                // Routine: trust the pack version. Except once per boot, a few
+                // minutes after start-up, when every file is checked against
+                // the pack - what start-up used to do, moved out of the way.
+                bool verify = verify_owed && wake == HK_TIMER;
+                if (verify) ESP_LOGI(TAG, "housekeeping: full pack check (once per boot)");
+                bool ran = check_for_updates(verify ? "verify" : wake == HK_NAMES ? "names" : "periodic",
+                                             verify, NULL);
+                if (ran && verify) verify_owed = false;
                 names_note();
                 feedsync_tick("periodic");
                 s_housekeeping_busy = false;
@@ -1215,6 +1240,7 @@ static bool radio_wants_quiet(void)
 
 void app_main(void)
 {
+    bootlog_install();   // first: everything after this is readable at GET /api/log
     ESP_LOGI(TAG, "=== MagicMaker ===");
 
 #if CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
@@ -1764,6 +1790,25 @@ void app_main(void)
             // phrase; repeated taps of one band -> a cheeky line. (No-op if the
             // countdown's off, the clock isn't set, or this band was already
             // greeted today.)
+            // Still starting up (the pack and calendar checks have not
+            // finished): say "got it, not yet" - red blinks and a tone made in
+            // memory - instead of a clip that could stutter. Capped, so a
+            // reader that never reaches its network still answers taps
+            // normally after a minute.
+            if (too_early()) {
+                ESP_LOGI(TAG, "tap %lld ms after power-on, start-up not finished - 'too early'",
+                         (long long)(esp_timer_get_time() / 1000));
+                // One tone at a time: rapid taps while the radio holds sound
+                // back queued a tone each and played them back to back
+                // (bench, 14 Dec). Every tap still gets its blinks.
+                if (!audio_is_playing()) audio_play(AUDIO_TONE_EARLY);
+                leds_too_early();
+                s_current_len = 0;
+                if (!s_pending) trigger_flush();
+                vTaskDelay(pdMS_TO_TICKS(FRAME_DELAY_MS));
+                continue;
+            }
+
             static char cdpaths[CD_MAX_CLIPS][CD_PATH_MAX];
             uint8_t  cdanim = ANIM_CELEBRATE;
             uint32_t cdrgb  = 0;

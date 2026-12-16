@@ -1121,11 +1121,15 @@ void leds_setup_step(void)
 // positions, capped so it stays sparse (never more than ~a third lit). State is
 // held in a static buffer so repeated calls animate continuously - the caller
 // runs it for the whole "connecting" wait, then stops when Wi-Fi comes up.
-void leds_sparkle_step(void)
+// The boot twinkle, in any colour: each spark flashes white, then fades out
+// through `rgb` (0x00RRGGBB). `life` is frames a spark lives and `white` how
+// many of them are the white flash; `eased` blends white into the colour and
+// lets the tail die away slowly (squared), instead of a straight ramp.
+static void twinkle(uint32_t rgb, uint8_t life_frames, uint8_t white, bool eased)
 {
+    const float cr = (rgb >> 16) & 0xFF, cg = (rgb >> 8) & 0xFF, cb = rgb & 0xFF;
     static uint8_t life[RING_LED_MAX];            // per-pixel spark countdown
-    const uint8_t  LIFE     = 48;                    // frames a spark lives
-    const uint8_t  WHITE_AT = 40;                    // life > this -> white flash
+    const uint8_t  fade_at  = life_frames - white;   // life > this -> white flash
     const int      MAXLIVE  = s_ring / 3;    // sparse: < half the ring
 
     int live = 0;
@@ -1133,17 +1137,23 @@ void leds_sparkle_step(void)
 
     for (int s = 0; s < 2 && live < MAXLIVE; s++) {  // spawn up to 2 fresh sparks
         int idx = esp_random() % s_ring;
-        if (!life[idx]) { life[idx] = LIFE; live++; }
+        if (!life[idx]) { life[idx] = life_frames; live++; }
     }
 
     for (int i = 0; i < s_ring; i++) {
-        if (life[i] > WHITE_AT) {                    // fresh: bright white flash
+        if (life[i] > life_frames) life[i] = life_frames;   // switched from a longer look
+        if (life[i] > fade_at) {                     // fresh: bright white flash
             uint8_t w = dim(255);
             px(ring_px(i), w, w, w);
-        } else if (life[i]) {                         // aging: blue, fading out
-            float t = (float)life[i] / WHITE_AT;      // 1..0
-            px(ring_px(i),
-                                0, dim((uint32_t)(70 * t)), dim((uint32_t)(255 * t)));
+        } else if (life[i]) {                         // aging: the colour, fading out
+            float t = (float)life[i] / fade_at;       // 1..0
+            float r = cr, g = cg, b = cb, k = t;
+            if (eased) {
+                float m = (1.0f - t) * 3.0f;          // first third: white melts into the colour
+                if (m < 1.0f) { r = 255 + (cr - 255) * m; g = 255 + (cg - 255) * m; b = 255 + (cb - 255) * m; }
+                k = t * t;                            // slow tail
+            }
+            px(ring_px(i), dim((uint32_t)(r * k)), dim((uint32_t)(g * k)), dim((uint32_t)(b * k)));
         } else {
             px(ring_px(i), 0, 0, 0);
         }
@@ -1154,6 +1164,14 @@ void leds_sparkle_step(void)
 
     show();
 }
+
+// Wi-Fi join: the classic blue, unchanged (48 frames, 8 of them white).
+void leds_sparkle_step(void) { twinkle(0x0046FF, 48, 8, false); }
+
+// Something waiting: the same twinkle in the reader's colour, but each spark
+// lives 80 frames (~3.5 s at the idle loop's ~45 ms pace) and melts from white into the colour before dying away slowly
+// (Ben, 16 Dec: the straight 0.8 s ramp read as sharp, not a fade).
+void leds_sparkle_step_rgb(uint32_t rgb) { twinkle(rgb, 80, 4, true); }
 
 // Button hold-cue: paint a solid color so the user sees which mode the hold is
 // about to enter. Stage 1 = amber (program), 2 = blue (Wi-Fi setup), 0 = off.
@@ -1201,75 +1219,18 @@ void leds_idle_step(void)
     s_idle_frame++;
 }
 
-// Idle, with something waiting: the ordinary breathe with an occasional spark
-// laid ON TOP of it.
-//
-// An overlay rather than a replacement, and the distinction is the whole point.
-// leds_sparkle_step() alone is what the device shows while it is joining Wi-Fi,
-// so using it here would make a device with news indistinguishable from one
-// that has lost the network - a worried-looking device instead of an inviting
-// one (decision 1.9).
-//
-// Rarer and gentler than the Wi-Fi twinkle, too: this can run for days, and
-// anything eye-catching enough to notice once is maddening by the third
-// evening. No white flash, fading back into the glow it came from.
-//
-// Livelier and whiter than it first shipped (Ben, 8 Dec 2026). One pale-blue
-// spark at a time read as part of the breathe ("I was looking for it and was
-// having trouble telling it was sparkling"); two quick ones read as "a single
-// white pixel that changes periodically". What he asked for is halfway to the
-// boot twinkle - several at once - with each one fading in and out slowly
-// inside the glow. So: up to a sixth of the ring at once (the boot twinkle
-// allows a third), each living about 1.8 s on a smooth sin^2 swell, near-white
-// at the peak. Still not the Wi-Fi twinkle: no white flash, no blue tail, and
-// the breathe stays underneath. Tune here.
-#define PEND_LIVE_DIV 6                         // at most s_ring / this at once
-#define PEND_R 210                              // peak colour added to the glow:
-#define PEND_G 215                              // near-white with a cool edge
-#define PEND_B 235                              // (was 120/140/180, pale blue)
+// Idle, with something waiting (a special line owed, or the reader needs help).
 void leds_idle_pending_step(void)
 {
-    static uint8_t life[RING_LED_MAX];
-    const uint8_t  LIFE  = 90;                 // frames a spark lives (~1.8 s at 20 ms)
-    const int      SPAWN = 16;                 // 1-in-N frames spawns one
-    const int      LIVE_MAX = (s_ring / PEND_LIVE_DIV) > 1 ? s_ring / PEND_LIVE_DIV : 1;
-
-    // The glow underneath, unchanged - so the base look is identical and only
-    // the spark is new.
-    float breathe = 0.5f + 0.5f * sinf(s_idle_frame * IDLE_RATE);
-    float k = s_idle_on ? breathe * (40.0f / 255.0f) : 0.0f;
-    uint8_t br = dim((uint32_t)(s_idle_r * k));
-    uint8_t bg = dim((uint32_t)(s_idle_g * k));
-    uint8_t bb = dim((uint32_t)(s_idle_b * k));
-
-    int live = 0;
-    for (int i = 0; i < s_ring; i++) if (life[i]) live++;
-    if (live < LIVE_MAX && (int)(esp_random() % SPAWN) == 0) {
-        int idx = esp_random() % s_ring;
-        if (!life[idx]) life[idx] = LIFE;
-    }
-
-    for (int i = 0; i < s_ring; i++) {
-        if (life[i]) {
-            // A sin^2 swell, so it eases out of the glow and sinks back with
-            // no visible start or end - the triangle it had before read as a
-            // pixel switching on. Added to the base colour, clamped: a spark
-            // is the glow getting brighter, not a different colour on top.
-            float t = (float)life[i] / LIFE;                  // 1..0
-            float sn = sinf(3.14159265f * t);
-            float e = sn * sn;
-            uint32_t r = br + (uint32_t)(dim(PEND_R) * e);
-            uint32_t g = bg + (uint32_t)(dim(PEND_G) * e);
-            uint32_t b = bb + (uint32_t)(dim(PEND_B) * e);
-            px(ring_px(i), r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
-            life[i]--;
-        } else {
-            px(ring_px(i), br, bg, bb);
-        }
-    }
-    for (int i = 0; i < s_mickey; i++)
-        px(mickey_px(i), 0, 0, 0);
-    show();
+    // Ben, 16 Dec 2026: the soft overlay below was too easy to miss ("I went
+    // to scan it today and didn't see the sparkle"). Now it is the start-up
+    // twinkle itself - white flashes fading out - but in the reader's own idle
+    // colour, so a household that chose red or gold sees its colour, not the
+    // Wi-Fi blue. With the default blue idle colour it is close to the Wi-Fi
+    // join look; that trade was made knowingly (decision 1.9 is superseded).
+    uint32_t rgb = ((uint32_t)s_idle_r << 16) | ((uint32_t)s_idle_g << 8) | s_idle_b;
+    if (!rgb) rgb = 0x0000FF;
+    leds_sparkle_step_rgb(rgb);
     s_idle_frame++;
 }
 
@@ -1442,3 +1403,21 @@ void leds_bottom_marker(void)
     show();
 }
 
+// "Got your tap - not ready yet": three soft red blinks on the ring, ~0.9 s in
+// all. For a tap that lands while the reader is still starting up, so the tap
+// is acknowledged rather than met with silence or a clip that might stutter.
+// Blocking, like the other shows, and it holds the strip for its whole run.
+void leds_too_early(void)
+{
+    leds_lock();
+    for (int blink = 0; blink < 3; blink++) {
+        uint8_t r = dim(160), g = dim(8);
+        for (int i = 0; i < s_ring; i++) px(ring_px(i), r, g, 0);
+        for (int i = 0; i < s_mickey; i++) px(mickey_px(i), 0, 0, 0);
+        show();
+        vTaskDelay(pdMS_TO_TICKS(150));
+        clear_all();
+        vTaskDelay(pdMS_TO_TICKS(150));
+    }
+    leds_unlock();
+}

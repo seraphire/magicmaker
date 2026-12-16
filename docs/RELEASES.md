@@ -4,6 +4,24 @@ One entry per published firmware, newest first. Each entry is also the body of
 its GitHub release (seraphire/magicmaker), so write it for the people who own
 a reader, not for us.
 
+## 2.0.4 (14 December 2026)
+
+MagicMaker 2.0.4: clean speech right after switching on. Installs over the air on units running 2.0.0 or later.
+
+### No more stutter after power-on
+- Each clip is now loaded into memory before it plays, and the speaker keeps a longer buffer, so background work can't interrupt a sentence. If a sound ever does run short, you hear a brief silence instead of a repeating stutter.
+- Checking for new sounds no longer gets in the way of playback: it waits for a clip to finish before touching storage.
+- Start-up is quicker. At power-on the reader now only checks whether its sound packs have changed (about 25 to 35 seconds instead of about a minute). The full check of every file runs once, about 10 minutes later.
+
+### Tapping while it starts up
+- A tap in the first half-minute or so, before the reader is ready, gets three red blinks and a short two-note tone instead of silence. Tap again once it's ready.
+
+### Easier-to-see sparkle
+- When the reader has something waiting for a tap, it now twinkles like it does at start-up: white flashes that melt into your chosen idle colour and fade slowly.
+
+### For troubleshooting
+- The reader keeps its own log from the moment it switches on. Open http://magic.local/api/log (use your reader's name) on the same network to see it, without a cable.
+
 ## 2.0.3 (10 December 2026)
 
 MagicMaker 2.0.3: steadier on weaker power supplies, and easier Wi-Fi setup. Installs over the air on units running 2.0.0 or later. Nothing else about the reader changes.

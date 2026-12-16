@@ -258,3 +258,10 @@ void leds_brownout_set_cap(uint8_t cap);
 // finishes starting, so the strip's draw comes back gradually rather than in
 // the same instant the transmitter reaches full power.
 void leds_soft_start(int ms);
+
+// Three soft red blinks: a tap during start-up, acknowledged but not played.
+void leds_too_early(void);
+
+// The start-up twinkle in any colour (0x00RRGGBB): white flashes fading out
+// through `rgb`. leds_sparkle_step() is this in the Wi-Fi blue.
+void leds_sparkle_step_rgb(uint32_t rgb);

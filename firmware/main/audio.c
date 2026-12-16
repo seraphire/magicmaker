@@ -4,6 +4,7 @@
 #include "config.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -19,7 +20,9 @@
 #include "esp_log.h"
 #include "esp_heap_caps.h"         // what a clip costs to play, logged once
 #include "esp_memory_utils.h"      // esp_ptr_external_ram - PSRAM or internal?
-#include "mp3dec.h"                // Helix, via chmorgan/esp-libhelix-mp3
+#include "mp3dec.h"
+#include "esp_timer.h"
+#include "bootlog.h"                // Helix, via chmorgan/esp-libhelix-mp3
 
 static const char *TAG = "audio";
 
@@ -67,6 +70,11 @@ static volatile uint32_t s_start_fails = 0;
 
 // Streaming buffers. 512 mono frames per read; expanded to stereo for I2S.
 #define CHUNK_FRAMES 512
+#define I2S_DMA_DESCS   8      // 8 x 360 frames = 2880 frames, ~130 ms at 22.05 kHz
+#define I2S_DMA_FRAMES  360
+// A clip this size or smaller is read into PSRAM whole before it plays, so the
+// decoder never waits on the filesystem mid-clip (a pack sync shares its lock).
+#define PRELOAD_MAX     (1024 * 1024)
 
 // ---------------------------------------------------------------------------
 // Volume: runtime 0..256 (256 = unity). Driven by the optional pot on an ADC
@@ -180,10 +188,32 @@ static void mount_spiffs(void)
 // I2S - stereo 16-bit at AUDIO_SAMPLE_RATE. The amp is mono; we feed the same
 // sample to both slots so it doesn't matter which one it listens to.
 // ---------------------------------------------------------------------------
+// One count per DMA buffer (I2S_DMA_FRAMES frames, ~16 ms) the hardware had
+// to send without fresh audio: a dropout. Only meaningful while a clip plays -
+// the idle loop keeps the ring full of silence - so clips read it at their
+// first and last write.
+static volatile uint32_t s_underruns;
+static bool IRAM_ATTR i2s_underrun_cb(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx)
+{
+    s_underruns++;
+    return false;
+}
+
 static void setup_i2s(void)
 {
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    // The default ring is 6 x 240 frames, about 65 ms at 22.05 kHz: any hiccup
+    // longer than that - a flash erase, a busy filesystem - was audible. This
+    // is about 130 ms (11.5 KB of internal DMA RAM), at the cost of a tap's
+    // sound starting up to ~65 ms later behind the idle silence.
+    chan_cfg.dma_desc_num  = I2S_DMA_DESCS;
+    chan_cfg.dma_frame_num = I2S_DMA_FRAMES;
+    // If the decoder still runs dry, play silence. Without this the hardware
+    // loops the last ring of audio - the repeating "stutter" people heard.
+    chan_cfg.auto_clear = true;
     ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx, NULL));
+    i2s_event_callbacks_t cbs = { .on_send_q_ovf = i2s_underrun_cb };
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(s_tx, &cbs, NULL));
 
     i2s_std_config_t std_cfg = {
         .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_SAMPLE_RATE),
@@ -261,6 +291,48 @@ uint8_t audio_level(void)
 }
 
 // ---------------------------------------------------------------------------
+// Per-clip timing. Every write of clip audio goes through clip_write(), which
+// notes the longest stretch the task spent away from I2S (reading, decoding,
+// or simply not scheduled) and the dropout count across the clip. One line per
+// clip lands in the log and in bootlog's clip list - the numbers that say
+// whether a stutter happened, instead of an ear on the bench.
+// ---------------------------------------------------------------------------
+static struct {
+    bool     started;
+    uint32_t ur0;           // s_underruns at the first write
+    int64_t  last_end;      // when the previous write returned
+    int64_t  max_work;      // longest gap between writes, us
+} s_cs;
+
+static void clip_begin(void) { memset(&s_cs, 0, sizeof(s_cs)); }
+
+static void clip_write(const void *buf, size_t bytes)
+{
+    size_t w;
+    int64_t now = esp_timer_get_time();
+    if (s_cs.started) {
+        int64_t work = now - s_cs.last_end;
+        if (work > s_cs.max_work) s_cs.max_work = work;
+    }
+    i2s_channel_write(s_tx, buf, bytes, &w, portMAX_DELAY);
+    if (!s_cs.started) { s_cs.started = true; s_cs.ur0 = s_underruns; }
+    s_cs.last_end = esp_timer_get_time();
+}
+
+static void clip_end(const char *path, int load_ms, long bytes, bool in_mem)
+{
+    uint32_t drops = s_cs.started ? s_underruns - s_cs.ur0 : 0;
+    char line[BOOTLOG_CLIP_LEN];
+    snprintf(line, sizeof(line), "(%lld) %s: load %d ms (%ld B, %s), %lu dropout(s), longest stall %lld ms",
+             (long long)(esp_timer_get_time() / 1000), path, load_ms, bytes,
+             in_mem ? "memory" : "streamed", (unsigned long)drops,
+             (long long)(s_cs.max_work / 1000));
+    if (drops) ESP_LOGW(TAG, "clip %s", line);
+    else       ESP_LOGI(TAG, "clip %s", line);
+    bootlog_clip(line);
+}
+
+// ---------------------------------------------------------------------------
 // Minimal WAV parsing. We walk the RIFF chunks rather than assuming the data
 // starts at byte 44, so files with extra LIST/fact chunks still play.
 // Expects PCM 16-bit; handles mono or stereo; assumes AUDIO_SAMPLE_RATE.
@@ -276,7 +348,6 @@ static void stream_stereo(FILE *f, uint32_t data_bytes)
     s_starts++;
 
     uint32_t remaining = data_bytes;
-    size_t w;
     while (remaining >= 4) {                          // 4 bytes = one stereo frame
         if (s_stop_req) break;                        // interrupted -> stop promptly
         volume_pot_update();
@@ -289,7 +360,7 @@ static void stream_stereo(FILE *f, uint32_t data_bytes)
             int16_t mixed = (int16_t)(((int32_t)in[i*2] + in[i*2+1]) / 2); // downmix L+R
             mono_to_stereo(mixed, &out[i*2]);
         }
-        i2s_channel_write(s_tx, out, frames * 4, &w, portMAX_DELAY);
+        clip_write(out, frames * 4);
         remaining -= got;
     }
     free(in);
@@ -304,7 +375,6 @@ static void stream_mono(FILE *f, uint32_t data_bytes)
     s_starts++;
 
     uint32_t remaining = data_bytes;
-    size_t w;
     while (remaining >= 2) {                          // 2 bytes = one mono sample
         if (s_stop_req) break;                        // interrupted -> stop promptly
         volume_pot_update();
@@ -316,17 +386,16 @@ static void stream_mono(FILE *f, uint32_t data_bytes)
         for (int i = 0; i < samples; i++) {
             mono_to_stereo(in[i], &out[i*2]);
         }
-        i2s_channel_write(s_tx, out, samples * 4, &w, portMAX_DELAY);
+        clip_write(out, samples * 4);
         remaining -= got;
     }
     free(in);
     free(out);
 }
 
-static void play_wav(const char *path)
+// Takes ownership of `f` (closes it), like play_mp3_f().
+static void play_wav_f(FILE *f, const char *path)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGE(TAG, "Cannot open %s", path); return; }
 
     char riff[4], wave[4];
     fread(riff, 1, 4, f);            // "RIFF"
@@ -559,7 +628,6 @@ static void play_mp3_f(FILE *f, const char *path)
     int  frames    = 0, stalls = 0;
     int  toSkip    = gap.found ? gap.skip : 0;   // counts down over the first frames
     long emitted   = 0;
-    size_t w;
 
     while (!s_stop_req) {
         // Top up whenever we're inside one frame of running dry. The memmove
@@ -629,7 +697,7 @@ static void play_mp3_f(FILE *f, const char *path)
         }
         int n = nframes - first;
         if (n > 0) {
-            i2s_channel_write(s_tx, out, n * 4, &w, portMAX_DELAY);
+            clip_write(out, n * 4);
             emitted += n;
         }
         frames++;
@@ -660,11 +728,26 @@ done:
 // often an MP3 called .wav (or the reverse), and a name-based guess turns that
 // into silence with no explanation.
 // ---------------------------------------------------------------------------
-static void play_mp3(const char *path)
+// Open a clip for playing. Small enough, and there is PSRAM: read the whole
+// file now and hand back a memory stream over the copy (*mem to free after),
+// so nothing mid-clip waits on the filesystem. Otherwise a plain file.
+static FILE *open_clip(const char *path, void **mem, long *bytes, bool *in_mem)
 {
+    *mem = NULL; *bytes = 0; *in_mem = false;
     FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGE(TAG, "Cannot open %s", path); return; }
-    play_mp3_f(f, path);
+    if (!f) return NULL;
+    struct stat st;
+    if (fstat(fileno(f), &st) == 0) *bytes = (long)st.st_size;
+    if (*bytes <= 0 || *bytes > PRELOAD_MAX) return f;
+    void *buf = heap_caps_malloc((size_t)*bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) return f;                                  // no PSRAM: stream it
+    size_t got = fread(buf, 1, (size_t)*bytes, f);
+    if (got != (size_t)*bytes) { heap_caps_free(buf); fseek(f, 0, SEEK_SET); return f; }
+    FILE *m = fmemopen(buf, (size_t)*bytes, "rb");
+    if (!m) { heap_caps_free(buf); fseek(f, 0, SEEK_SET); return f; }
+    fclose(f);
+    *mem = buf; *in_mem = true;
+    return m;
 }
 
 // --- when the clip is not on flash ---------------------------------------------
@@ -707,13 +790,50 @@ static bool play_embedded(const char *want, bool chime_ok)
     FILE *f = fmemopen((void *)data, len, "rb");
     if (!f) return false;
     ESP_LOGW(TAG, "%s is not on flash - playing the built-in '%s'", want, name);
+    clip_begin();
     play_mp3_f(f, name);
+    clip_end(name, 0, (long)len, true);
     return true;
+}
+
+// --- a tone made here, not read from anywhere ------------------------------
+// For the "too early" answer to a tap during start-up: two short falling notes
+// computed on the fly, so nothing touches the filesystem while a sync is busy
+// with it. Plain sine with 8 ms ramps at each end so the notes don't click.
+static void play_tone_note(float hz, int ms, int16_t amp)
+{
+    const int rate = AUDIO_SAMPLE_RATE;
+    const int n = rate * ms / 1000, ramp = rate * 8 / 1000;
+    int16_t out[2 * 256];
+    float ph = 0.0f, step = 2.0f * 3.14159265f * hz / rate;
+    for (int i = 0; i < n; ) {
+        int k = 0;
+        for (; k < 256 && i < n; k++, i++) {
+            float env = 1.0f;
+            if (i < ramp)          env = (float)i / ramp;
+            else if (n - i < ramp) env = (float)(n - i) / ramp;
+            mono_to_stereo((int16_t)(amp * env * sinf(ph)), &out[k * 2]);
+            ph += step;
+            if (ph > 2.0f * 3.14159265f) ph -= 2.0f * 3.14159265f;
+        }
+        clip_write(out, k * 4);
+    }
+}
+
+static void play_tone(const char *want)
+{
+    i2s_set_rate(AUDIO_SAMPLE_RATE);
+    clip_begin();
+    s_starts++;
+    play_tone_note(784.0f, 110, 9000);     // G5
+    play_tone_note(523.3f, 170, 9000);     // C5
+    clip_end(want, 0, 0, true);
 }
 
 static void play_file(const char *want)
 {
     volume_pot_snap();
+    if (strncmp(want, "tone:", 5) == 0) { play_tone(want); return; }
     char path[PATH_MAX_LEN];
     if (!audio_resolve(want, path, sizeof(path))) {
         // A clip the folder memory picked is not there: forget that folder, so
@@ -729,18 +849,29 @@ static void play_file(const char *want)
         }
     }
 
-    FILE *f = fopen(path, "rb");
+    int64_t t0 = esp_timer_get_time();
+    void *mem; long bytes; bool in_mem;
+    FILE *f = open_clip(path, &mem, &bytes, &in_mem);
     if (!f) { ESP_LOGE(TAG, "Cannot open %s", path); audio_forget_dir(path); return; }
+    int load_ms = (int)((esp_timer_get_time() - t0) / 1000);
     uint8_t h[3] = { 0 };
     size_t got = fread(h, 1, sizeof(h), f);
-    fclose(f);
-    if (got < 3) { ESP_LOGE(TAG, "%s is too short to identify", path); return; }
+    fseek(f, 0, SEEK_SET);
+    if (got < 3) { ESP_LOGE(TAG, "%s is too short to identify", path); fclose(f); heap_caps_free(mem); return; }
 
-    if (memcmp(h, "RIFF", 3) == 0)                        play_wav(path);
+    clip_begin();
+    bool played = true;
+    if (memcmp(h, "RIFF", 3) == 0)                        play_wav_f(f, path);
     else if (memcmp(h, "ID3", 3) == 0 ||                  // tagged MP3
              (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0))     // bare frame sync
-                                                          play_mp3(path);
-    else ESP_LOGE(TAG, "%s: unrecognised audio (%02X %02X %02X)", path, h[0], h[1], h[2]);
+                                                          play_mp3_f(f, path);
+    else {
+        ESP_LOGE(TAG, "%s: unrecognised audio (%02X %02X %02X)", path, h[0], h[1], h[2]);
+        fclose(f);
+        played = false;
+    }
+    heap_caps_free(mem);                                   // after the stream is closed
+    if (played) clip_end(path, load_ms, bytes, in_mem);
 }
 
 // ---------------------------------------------------------------------------
@@ -817,6 +948,16 @@ void audio_volume_get(int *raw, int *volume)
 {
     if (raw)    *raw = s_pot_raw;
     if (volume) *volume = s_volume;
+}
+
+bool audio_wait_quiet(int max_ms)
+{
+    int64_t until = esp_timer_get_time() + (int64_t)max_ms * 1000;
+    while (audio_is_playing()) {
+        if (esp_timer_get_time() >= until) return false;
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return true;
 }
 
 void audio_play(const char *path)
