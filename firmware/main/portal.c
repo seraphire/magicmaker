@@ -24,6 +24,7 @@
 #include "ntp.h"
 #include "assets.h"
 #include "feedsync.h"
+#include "telemetry.h"
 #include "store.h"
 #include "bands.h"
 #include "sounds.h"
@@ -5215,6 +5216,15 @@ static void feed_to_json(cJSON *j, const feed_t *f)
     cJSON_AddBoolToObject  (j, "enabled",  f->enabled != 0);
     cJSON_AddNumberToObject(j, "priority", f->priority);
 
+    // Check-ins (2.0.5): whether the publisher ASKS for them (its document
+    // names an address - the address itself stays off the page, it is the
+    // receiver's secret), what the household answered ("on", "off", or
+    // "default" = never answered), and what that adds up to.
+    cJSON_AddBoolToObject  (j, "asks_checkins", f->telemetry_url[0] != '\0');
+    cJSON_AddStringToObject(j, "checkins",
+        f->checkins == FEED_CHK_ON ? "on" : f->checkins == FEED_CHK_OFF ? "off" : "default");
+    cJSON_AddBoolToObject  (j, "sends_checkins", feed_sends_checkins(f));
+
     // This device's own answers about the feed, not facts about it: when it
     // last looked, and which document it last managed to apply in full.
     cJSON_AddNumberToObject(j, "checked_at", f->checked_at);
@@ -5366,6 +5376,22 @@ static esp_err_t api_feed_post(httpd_req_t *req)
     char en[8];
     if (form_get(body, "enabled", en, sizeof(en))) f.enabled = form_yes(en) ? 1 : 0;
 
+    // The household's check-ins answer for this calendar (2.0.5). Absent means
+    // leave alone, like every field here; "default" puts it back to never-
+    // answered, which is the 2.0.4 rule (manage calendars only).
+    bool chk_on = false;
+    char chk[10];
+    if (form_get(body, "checkins", chk, sizeof(chk))) {
+        if      (strcmp(chk, "on") == 0)      { f.checkins = FEED_CHK_ON; chk_on = true; }
+        else if (strcmp(chk, "off") == 0)       f.checkins = FEED_CHK_OFF;
+        else if (strcmp(chk, "default") == 0)   f.checkins = FEED_CHK_UNSET;
+        else {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                "checkins must be 'on', 'off' or 'default'");
+            return ESP_OK;
+        }
+    }
+
     // checked_at, etag, version and telemetry_url are never read from the body,
     // and their absence from this handler is the point rather than an omission.
     // feeds.c calls them THIS DEVICE's answers, not the caller's: they exist
@@ -5411,6 +5437,72 @@ static esp_err_t api_feed_post(httpd_req_t *req)
     // Nothing is fetched by this route. Said out loud because a subscription
     // that has placed no occasions looks broken otherwise.
     cJSON_AddBoolToObject(root, "fetched", false);
+    // Said yes just now: the next feeds check sends one rather than waiting a day.
+    if (chk_on) feedsync_report_soon();
+    return send_json(req, root);
+}
+
+// GET  /api/telemetry -> {on, disclosed, to:{num,label}|null, why, last:{at,code,num}}
+// POST /api/telemetry  (on=1|0)
+//
+// The reader's own check-ins switch (2.0.5). Until now only the console could
+// reach it, which on a reader without a cable meant nobody could. This decides
+// WHETHER the reader reports; the calendar's own answer decides WHERE (see
+// feed_sends_checkins). Off clears the counters, as the console's `telemetry
+// off` always has - "off" means the numbers stop existing, not merely stop
+// being sent.
+static void telemetry_json(cJSON *root)
+{
+    cJSON_AddBoolToObject(root, "on", tlm_enabled());
+    cJSON_AddBoolToObject(root, "disclosed", !tlm_needs_disclosure());
+
+    char    url[FEED_URL_LEN];
+    uint8_t num = 0;
+    if (feedsync_telemetry_target(url, sizeof(url), &num)) {
+        feed_t f;
+        cJSON *to = cJSON_AddObjectToObject(root, "to");
+        cJSON_AddNumberToObject(to, "num", num);
+        cJSON_AddStringToObject(to, "label",
+            feeds_get(num, &f) ? (f.label[0] ? f.label : f.id) : "");
+        cJSON_AddStringToObject(root, "why", "");
+    } else {
+        cJSON_AddNullToObject(root, "to");
+        cJSON_AddStringToObject(root, "why", !tlm_enabled() ? "off" : "nowhere");
+    }
+
+    uint32_t at = 0; int code = 0; uint8_t lnum = 0;
+    feedsync_report_last(&at, &code, &lnum);
+    cJSON *last = cJSON_AddObjectToObject(root, "last");
+    cJSON_AddNumberToObject(last, "at",   at);
+    cJSON_AddNumberToObject(last, "code", code);
+    cJSON_AddNumberToObject(last, "num",  lnum);
+}
+
+static esp_err_t api_telemetry_get(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    telemetry_json(root);
+    return send_json(req, root);
+}
+
+static esp_err_t api_telemetry_post(httpd_req_t *req)
+{
+    char body[32];
+    if (read_body(req, body, sizeof(body)) < 0) return ESP_FAIL;
+    char val[8];
+    if (!form_get(body, "on", val, sizeof(val))) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "give on=1 or on=0");
+        return ESP_OK;
+    }
+    bool on = form_yes(val);
+    if (on != tlm_enabled()) {
+        tlm_set_enabled(on);
+        ESP_LOGI(TAG, "check-ins switched %s from the web page", on ? "on" : "off");
+    }
+    if (on) feedsync_report_soon();
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "ok", true);
+    telemetry_json(root);
     return send_json(req, root);
 }
 
@@ -5835,7 +5927,7 @@ void portal_start(bool ap_mode)
     // 44: the storage browser's three routes made it exactly 40 (portal 36 +
     // webota 2... counted at registration, which logs any that do not fit),
     // and the last three raises all stopped at exactly what fit.
-    hc.max_uri_handlers = 56;          // page/assets/config/api + webota (52 in use)
+    hc.max_uri_handlers = 56;          // page/assets/config/api + webota (54 in use)
     if (ap_mode) hc.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&s_httpd, &hc) != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server failed to start");
@@ -5899,6 +5991,8 @@ void portal_start(bool ap_mode)
     httpd_uri_t api_occdel= { .uri = "/api/occasion/delete",.method = HTTP_POST, .handler = api_occasion_delete };
     httpd_uri_t api_feeds = { .uri = "/api/feeds",          .method = HTTP_GET,  .handler = api_feeds_get };
     httpd_uri_t api_feed  = { .uri = "/api/feed",           .method = HTTP_POST, .handler = api_feed_post };
+    httpd_uri_t api_tlm_g = { .uri = "/api/telemetry",      .method = HTTP_GET,  .handler = api_telemetry_get };
+    httpd_uri_t api_tlm_p = { .uri = "/api/telemetry",      .method = HTTP_POST, .handler = api_telemetry_post };
     httpd_uri_t api_fdel  = { .uri = "/api/feed/delete",    .method = HTTP_POST, .handler = api_feed_delete };
     httpd_uri_t api_frst  = { .uri = "/api/feed/reset",     .method = HTTP_POST, .handler = api_feed_reset };
     // The household's own name recordings (myname.h).
@@ -5949,6 +6043,8 @@ void portal_start(bool ap_mode)
     REG(&api_occdel);
     REG(&api_feeds);
     REG(&api_feed);
+    REG(&api_tlm_g);
+    REG(&api_tlm_p);
     REG(&api_fdel);
     REG(&api_frst);
     REG(&api_names);

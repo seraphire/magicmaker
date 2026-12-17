@@ -67,6 +67,8 @@ static const char *TAG = "magicband";
 // interactive immediately, so the main loop reads these to react.
 static volatile bool s_setup_mode    = false;  // came up in SoftAP setup mode -> LED cue
 static volatile bool s_connecting    = false;  // joining home Wi-Fi -> keep the sparkle going
+static bool          s_connect_line_owed = false; // Walt's "getting connected", after the radio settles
+static bool          s_all_set_owed      = false; // Walt's "all set", once start-up checks finish
 static volatile bool s_online_pending = false; // network task -> loop: play the "online" moment
 static volatile bool s_media_stale    = false; // network task -> loop: rescan pak/, see app.h
 static bool          s_quiet_boot    = false;  // this boot is a silent (manifest-OTA) reboot
@@ -818,6 +820,10 @@ static void check_feeds_now(bool ok, const char *line)
     s_chk.stage = "checking the feeds";
     int nf = feeds_count();
     int applied = nf > 0 ? feedsync_refresh_all(false) : 0;
+    // A check-in, if one is due - and one is due straight after somebody
+    // switched check-ins on from the page (feedsync_report_soon()), which is
+    // how they get to see it work today rather than tomorrow.
+    feedsync_report_if_due();
     check_note(ok, "%s%s%s", line, line[0] ? " " : "",
                nf == 0       ? "No feeds to check." :
                applied == 0  ? "Feeds: nothing new." : "Feeds: updated.");
@@ -1476,6 +1482,10 @@ void app_main(void)
         } else {
             audio_play(BOOT_SOUND_WELCOME);             // "welcome to MagicMaker!"; the loop then
                                                         // sparkles until Wi-Fi connects
+            // Walt's "getting connected" comes AFTER the radio is up, not here:
+            // played inside the boot moment it would hold the radio for its
+            // whole length (wait_out_the_boot_moment), ~5 s more to Wi-Fi.
+            s_connect_line_owed = true;
         }
 #else
         celebrate(BOOT_SOUND, anim_for_sound(BOOT_SOUND));
@@ -1530,6 +1540,31 @@ void app_main(void)
         // same guard, same reason as the pack map above.
         if (!app_moment_busy()) sounds_occasions_poll();
 #if WIFI_ENABLE
+        // Walt's start-up lines (2.0.5). Each fires once, between moments,
+        // never over another clip. The radio's own quiet start is already
+        // honoured by the audio task (2.0.3 power fix); waiting for it to have
+        // SETTLED here just keeps the line from queueing behind that hold.
+        if (s_connect_line_owed && wifi_radio_settled_ms() > 0 &&
+            !app_moment_busy() && !audio_is_playing()) {
+            s_connect_line_owed = false;
+            char cl[CD_PATH_MAX];
+            if (!wifi_is_connected() || !s_startup_checks_done) {
+                if (audio_pick_variant(BOOT_SOUND_CONNECTING, 0xFF, cl, sizeof(cl)) >= 0) {
+                    ESP_LOGI(TAG, "start-up line: %s", cl);
+                    audio_play(cl);
+                }
+            }
+        }
+        if (s_all_set_owed && s_startup_checks_done &&
+            !app_moment_busy() && !audio_is_playing()) {
+            s_all_set_owed = false;
+            char al[CD_PATH_MAX];
+            if (!quiet_now() &&
+                audio_pick_variant(BOOT_SOUND_ALL_SET, 0xFF, al, sizeof(al)) >= 0) {
+                ESP_LOGI(TAG, "start-up line: %s", al);
+                audio_play(al);
+            }
+        }
         if (s_online_pending) {              // network task joined home Wi-Fi
             // Spoken, not celebrated. Boot already has a look - the sparkle runs
             // through the Wi-Fi join - and following it with a full green
@@ -1546,9 +1581,15 @@ void app_main(void)
             // number this device allocated. Silent if no pack supplies it,
             // which is right - "all systems operational" from a reader with no
             // cues installed would be a lie about itself.
+            //
+            // 2.0.5: when the pack carries Walt's "all set" pool, that line is
+            // owed instead and plays once the start-up checks finish - "ready"
+            // said when the reader actually is. Without the pool, as before.
             {
                 char op[CD_PATH_MAX], pick[CD_PATH_MAX];
-                if (sound_path_for_id(BOOT_SOUND_OPERATIONAL, op, sizeof(op)) && op[0]) {
+                if (audio_variants(BOOT_SOUND_ALL_SET, (uint8_t *)pick, 1) > 0) {
+                    s_all_set_owed = true;
+                } else if (sound_path_for_id(BOOT_SOUND_OPERATIONAL, op, sizeof(op)) && op[0]) {
                     sound_pick(op, pick, sizeof(pick));
                     audio_play(pick);
                 }

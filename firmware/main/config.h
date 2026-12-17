@@ -292,6 +292,13 @@
 // "all systems operational" then plays once Wi-Fi actually connects.
 #define BOOT_SOUND_WELCOME     "/spiffs/sys/prompt/welcome-magic.wav"
 #define BOOT_SOUND_OPERATIONAL "operational"   // an id - see BOOT_SOUND_FIRSTRUN
+// 2.0.5: Walt's start-up lines, each a variant pool (connecting, connecting-1..).
+// CONNECTING: once per normal boot, after the radio has started and settled.
+// ALL_SET: once the start-up checks finish, online only; replaces "operational".
+// Both are pack-supplied (sys/prompt): a reader whose pack lacks them keeps the
+// 2.0.4 behaviour - no connecting line, and "operational" when it joins.
+#define BOOT_SOUND_CONNECTING  "/spiffs/sys/prompt/connecting"
+#define BOOT_SOUND_ALL_SET     "/spiffs/sys/prompt/all-set"
 
 // ===========================================================================
 // Program mode: enroll cards on the device (saved to NVS, survives power-off).
@@ -490,7 +497,7 @@
 // 1.5.0 would have accepted a pack it cannot use, installed all 167 files, and
 // then gone quiet in the ways that are hardest to see. Same number, different
 // firmware, is how that happens.
-#define FW_VERSION           "2.0.4"
+#define FW_VERSION           "2.0.5"
 // The shape of storage tree this image's own data partition image carries - the
 // layout number from docs/upgrade-staging.md §3.1 (1 = v1's flat cd/ +
 // Program/, 2 = sys/ + pak/<n>/ + my/). Informational only (the CLI prints it

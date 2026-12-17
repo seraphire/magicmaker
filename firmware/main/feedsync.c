@@ -59,6 +59,22 @@ static const char *TAG = "feedsync";
 static int64_t s_next_refresh_us = 0;
 static int64_t s_next_report_us  = 0;
 
+static uint32_t s_last_at   = 0;
+static int      s_last_code = 0;
+static uint8_t  s_last_feed = 0;
+
+void feedsync_report_last(uint32_t *at, int *code, uint8_t *feed_num)
+{
+    if (at)       *at = s_last_at;
+    if (code)     *code = s_last_code;
+    if (feed_num) *feed_num = s_last_feed;
+}
+
+void feedsync_report_soon(void)
+{
+    s_next_report_us = 0;
+}
+
 void feedsync_init(void)
 {
     s_next_refresh_us = 0;      // the first tick after boot does both
@@ -1087,19 +1103,15 @@ bool feedsync_telemetry_target(char *url, size_t sz, uint8_t *feed_num)
         if (!f.enabled) continue;              // the feed's switch IS telemetry's
         if (!f.telemetry_url[0]) continue;     // this feed asks for nothing
 
-        // ONLY A MANAGE FEED RECEIVES REPORTS, and this is the line that says
-        // so. data-model-v2 5.5 gives a public publisher "off, opt-in only",
-        // and there is no per-feed opt-in in the record to hang that on. The
-        // available choices were therefore to invent one that defaults on, or
-        // to send nothing. Inventing it is precisely the elevation the two-kind
-        // split exists to prevent: a stranger's document would acquire a
-        // reporting device by naming a URL.
-        //
-        // A manage feed already writes people and celebrants into this
-        // household's plane; reporting back to the same party is symmetric,
-        // not new. That is the whole argument, and it does not carry across.
-        if (!feed_may_manage(&f)) {
-            ESP_LOGD(TAG, "feed %u is public; its telemetry url is not used", f.num);
+        // ONLY A FEED THE HOUSEHOLD SAID YES TO RECEIVES REPORTS. Until 2.0.5
+        // that meant a manage feed and nothing else; now it is its own answer,
+        // held in the record and set only from the page or the console, so a
+        // dates-only calendar can receive check-ins without being handed the
+        // household. A feed nobody has answered for keeps the old rule - see
+        // feed_sends_checkins(). A document still cannot say yes for itself:
+        // its telemetry url is a request, this is the permission.
+        if (!feed_sends_checkins(&f)) {
+            ESP_LOGD(TAG, "feed %u: check-ins not allowed; its telemetry url is not used", f.num);
             continue;
         }
 
@@ -1158,6 +1170,10 @@ int feedsync_report_telemetry(void)
     int code = post_json(url, body);
     free(body);
 
+    s_last_at   = (uint32_t)time(NULL);
+    s_last_code = code;
+    s_last_feed = num;
+
     // THE ONLY CALL TO tlm_note_reported() IN THIS FILE, behind the only
     // comparison that could reach it.
     //
@@ -1203,14 +1219,20 @@ void feedsync_tick(const char *why)
     // so a device on its first boot has nowhere to post until it has read a
     // document - and a report attempted first would find no target, arm the
     // 24 h timer anyway, and stay silent for a day for no reason at all.
+    feedsync_report_if_due();
+}
+
+void feedsync_report_if_due(void)
+{
+    int64_t now = esp_timer_get_time();
     if (now >= s_next_report_us) {
         int code = feedsync_report_telemetry();
         if (code == 0) {
-            // Nothing to do: switched off, or no manage feed has published an
-            // endpoint. Not a failure and not an attempt, so the timer stays
-            // where it is - the check costs a few NVS reads and no network, and
-            // arming a day's wait for something that never happened would mean
-            // subscribing a feed today and reporting tomorrow.
+            // Nothing to do: switched off, or no feed the household allowed
+            // has published an endpoint. Not a failure and not an attempt, so
+            // the timer stays where it is - the check costs a few NVS reads
+            // and no network, and arming a day's wait for something that never
+            // happened would mean allowing a feed today and reporting tomorrow.
         } else {
             s_next_report_us = now + REPORT_GAP_US;
             if (code != 200)

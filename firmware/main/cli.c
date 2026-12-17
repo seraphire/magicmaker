@@ -1685,8 +1685,9 @@ static int cmd_telemetry(int argc, char **argv)
         if (!feedsync_telemetry_target(url, sizeof(url), &num)) {
             printf("Nowhere to send it.\n");
             printf("A report is addressed to a feed's publisher, never to the sky:\n"
-                   "it needs telemetry on, a 'feeds manage' subscription that is\n"
-                   "switched on, and a telemetry url in that feed's document.\n");
+                   "it needs telemetry on, a switched-on feed with check-ins\n"
+                   "allowed ('feeds checkins <num> on', or a 'feeds manage' feed),\n"
+                   "and a telemetry url in that feed's document.\n");
             return 1;
         }
         printf("Reporting to feed %u: %s\n", (unsigned)num, url);
@@ -1715,10 +1716,9 @@ static int cmd_telemetry(int argc, char **argv)
         else if (!tlm_enabled())
             printf("Goes nowhere: telemetry is off.\n");
         else
-            printf("Goes nowhere: no switched-on 'feeds manage' subscription has\n"
-                   "published a telemetry url. A public feed's does not count -\n"
-                   "a stranger should not acquire a reporting device by naming a\n"
-                   "URL in a document.\n");
+            printf("Goes nowhere: no switched-on feed with check-ins allowed has\n"
+                   "published a telemetry url. A feed cannot allow itself -\n"
+                   "'feeds checkins <num> on' is the household saying yes.\n");
     }
     printf("Usage: telemetry [on|off|send|reset]\n");
     return 0;
@@ -1961,8 +1961,9 @@ static int cmd_feeds(int argc, char **argv)
             // showed only the URL would read as "this is reporting to them".
             if (f.telemetry_url[0]) {
                 printf("      reports to: %s\n", f.telemetry_url);
-                if (!feed_may_manage(&f))
-                    printf("                  (not used - public feeds get no reports)\n");
+                if (!feed_sends_checkins(&f))
+                    printf("                  (not used - check-ins not allowed for this feed:\n"
+                           "                   feeds checkins %u on)\n", (unsigned)f.num);
                 else if (!tlm_enabled())
                     printf("                  (not used - telemetry is switched off)\n");
                 else if (!f.enabled)
@@ -1978,6 +1979,25 @@ static int cmd_feeds(int argc, char **argv)
             }
             printf("      occasions : %d\n", owned);
         }
+        return 0;
+    }
+
+    // feeds checkins <num> on|off|default - the household's answer to "may this
+    // calendar's publisher receive check-ins?" (2.0.5). Separate from manage.
+    if (strcmp(argv[1], "checkins") == 0) {
+        feed_t f;
+        if (argc < 4 || !feeds_get((uint8_t)atoi(argv[2]), &f)) {
+            printf("Usage: feeds checkins <num> on|off|default\n");
+            return 1;
+        }
+        if      (strcmp(argv[3], "on") == 0)      f.checkins = FEED_CHK_ON;
+        else if (strcmp(argv[3], "off") == 0)     f.checkins = FEED_CHK_OFF;
+        else if (strcmp(argv[3], "default") == 0) f.checkins = FEED_CHK_UNSET;
+        else { printf("Usage: feeds checkins <num> on|off|default\n"); return 1; }
+        if (!feeds_set(&f)) { printf("Could not save.\n"); return 1; }
+        if (f.checkins == FEED_CHK_ON) feedsync_report_soon();
+        printf("Feed %u check-ins: %s.\n", (unsigned)f.num,
+               feed_sends_checkins(&f) ? "allowed" : "not allowed");
         return 0;
     }
 

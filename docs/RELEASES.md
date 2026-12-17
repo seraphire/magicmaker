@@ -4,6 +4,21 @@ One entry per published firmware, newest first. Each entry is also the body of
 its GitHub release (seraphire/magicmaker), so write it for the people who own
 a reader, not for us.
 
+## 2.0.5 (17 December 2026)
+
+MagicMaker 2.0.5: Walt's new start-up lines, check-ins you can switch from the page, and calendars you can edit. Installs over the air on units running 2.0.0 or later.
+
+### Walt says hello
+- After "Welcome to MagicMaker", Walt now tells you he's getting connected, and says he's all set once the reader has finished its start-up checks and is ready for taps. This replaces "All systems are fully operational". There are several takes of each, picked at random. If the reader can't get online, it doesn't claim to be all set.
+
+### Check-ins
+- The reader can send a short daily check-in to the person who keeps a calendar it follows: its firmware version, whether it needs help, how full its storage is and which sound pack it has. Never names, bands or dates.
+- **Advanced > Check-ins** now has an on/off switch, and says where check-ins go and when the last one was sent. Until now this was only reachable with a cable.
+- Each calendar on the **Occasions** tab now has its own "Send check-ins" choice, separate from "add people here". A dates-only calendar can receive check-ins without being allowed to change your household. Calendars that already add people keep working as before.
+
+### Edit a calendar you follow
+- Calendars now have an **Edit** button: change the name, address, what it is allowed to do, check-ins and priority without forgetting it and subscribing again.
+
 ## 2.0.4 (14 December 2026)
 
 MagicMaker 2.0.4: clean speech right after switching on. Installs over the air on units running 2.0.0 or later.

@@ -147,3 +147,15 @@ bool feedsync_telemetry_target(char *url, size_t sz, uint8_t *feed_num);
 // past its daily cap, and a 429 that cleared taps_since would delete numbers
 // that were never stored: throttled has to mean delayed, never dropped.
 int feedsync_report_telemetry(void);
+
+// Send a report now if one is due (the same test feedsync_tick() makes), and
+// make the next one due at once - for an asked feeds check right after the
+// household switched check-ins on, so they can see it work without waiting a
+// day. Both are no-ops when there is nowhere to send.
+void feedsync_report_if_due(void);
+void feedsync_report_soon(void);
+
+// The last attempt this boot: when (unix seconds, 0 = none yet), the HTTP
+// status (-1 = no answer) and the feed it went to. RAM only - a page showing
+// "last check-in" needs no flash write per report.
+void feedsync_report_last(uint32_t *at, int *code, uint8_t *feed_num);

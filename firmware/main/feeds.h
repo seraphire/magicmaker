@@ -50,6 +50,15 @@
 #define FEED_TLM_OFF    1
 #define FEED_TLM_ON     2
 
+// THE HOUSEHOLD'S ANSWER to "may this calendar's publisher receive check-ins?"
+// - a separate question from "may it add people here" (2.0.5). UNSET is 0, so
+// every record written before the field existed reads as "never asked", and
+// "never asked" keeps the 2.0.4 rule: a manage feed reports, a public one does
+// not. Nothing about an existing reader changes until somebody answers.
+#define FEED_CHK_UNSET  0
+#define FEED_CHK_OFF    1
+#define FEED_CHK_ON     2
+
 // How many feeds may be subscribed at once. Bounded because every subscribed
 // occasion from every feed has to fit in OCC_SUB_MAX slots between them - a
 // device holding more feeds than it has room for occasions is a device that
@@ -129,6 +138,11 @@ typedef struct {
     // not a missing setting.
     char     telemetry_url[FEED_URL_LEN];
     uint8_t  telemetry_pref;           // FEED_TLM_*, advisory - see above
+
+    // --- appended in 2.0.5. Set ONLY by the household (page or console),
+    // never by a document: a feed that could answer this for itself would be
+    // a stranger's calendar acquiring a reporting device by asking.
+    uint8_t  checkins;                 // FEED_CHK_*
 } feed_t;
 
 // Load the table. Call once at boot, after store_init(). Safe to call again.
@@ -175,3 +189,9 @@ bool feed_may_manage(const feed_t *f);
 
 // What to call it on a screen.
 const char *feed_kind_name(const feed_t *f);
+
+// May this feed's publisher receive check-in reports? The household's own
+// answer when it gave one; otherwise the 2.0.4 rule (manage feeds only). Like
+// feed_may_manage(), the one place the question is answered.
+bool feed_sends_checkins(const feed_t *f);
+

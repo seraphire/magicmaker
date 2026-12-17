@@ -225,6 +225,9 @@ uint8_t feeds_subscribe(const feed_t *f)
                    sizeof(rec.telemetry_url));
             rec.telemetry_pref = existing.telemetry_pref;
         }
+        // The check-ins answer is the household's, and a caller that did not
+        // give one (the console's `feeds add`) is not taking it back.
+        if (rec.checkins == FEED_CHK_UNSET) rec.checkins = existing.checkins;
         return write_rec(&rec) ? rec.num : 0;
     }
 
@@ -258,6 +261,17 @@ bool feed_may_manage(const feed_t *f)
     // not the larger one - the safe reading of a byte nobody here understands
     // is "I do not know that this may manage the device".
     return f && f->kind == FEED_KIND_MANAGE;
+}
+
+bool feed_sends_checkins(const feed_t *f)
+{
+    if (!f) return false;
+    if (f->checkins == FEED_CHK_ON)  return true;
+    if (f->checkins == FEED_CHK_OFF) return false;
+    // Never answered (or a value a later build wrote): the 2.0.4 rule. An
+    // unknown byte falls to what this build already did, never to "yes" for a
+    // feed that was not already reporting.
+    return feed_may_manage(f);
 }
 
 const char *feed_kind_name(const feed_t *f)

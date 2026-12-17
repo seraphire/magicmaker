@@ -667,6 +667,15 @@ button.del{margin-left:1.2em !important;}
   </p>
   <p class="hint" id="tzWarn" hidden></p>
 
+  <h2 id="checkins">Check-ins</h2>
+  <p class="hint">Once a day the reader can send a short check-in to the person who
+  keeps a calendar it follows: its firmware version, whether it needs help, how
+  full its storage is and which sound pack it has. Never names, bands or dates.
+  It only goes to a calendar you allowed on the Occasions tab. Off stops them and
+  clears the counts it was keeping.</p>
+  <label class="chk"><input type="checkbox" id="tlmOn">Send check-ins</label>
+  <p class="hint" id="tlmMsg">&hellip;</p>
+
   <h2 id="backup">Backup</h2>
   <p class="hint">Saves your trip, your occasions, every band&rsquo;s name and sound,
   and how the lights are set up &mdash; as one small file. Do this before an update
@@ -739,6 +748,7 @@ button.del{margin-left:1.2em !important;}
         <option value="public">offer dates only</option>
         <option value="manage">offer dates, and add people here</option>
       </select></div>
+    <label class="chk"><input type="checkbox" id="newfchk" checked>Send check-ins if this calendar asks for them</label>
     <p class="hint" id="feederr"><b>Offer dates only</b> is right for a stranger&rsquo;s
     calendar &mdash; holidays, school terms. <b>Add people here</b> hands the
     publisher your household: they can put names on this reader. Only pick it for
@@ -2613,9 +2623,57 @@ button.del{margin-left:1.2em !important;}
           +(f.checked_at?'':' &middot; never fetched yet')+'</div>'
         +(f.enabled?''
           :'<div class="hint">Not refreshing. What it already added stays until you forget it.</div>')
+        +(f.asks_checkins
+          ? '<div class="used">'+(f.sends_checkins
+              ? 'Gets check-ins from this reader'
+              : 'Asks for check-ins &middot; not allowed')+'</div>'
+          : '')
+        +'<div class="fedit" hidden></div>'
         +'<div class="acts"></div>';
 
-      var acts=c.querySelector('.acts');
+      var acts=c.querySelector('.acts'), fed=c.querySelector('.fedit');
+
+      // Edit in place (2.0.5): the same choices as subscribing, filled in, so
+      // changing a calendar no longer means forgetting it and starting again.
+      var eb=document.createElement('button'); eb.type='button';
+      eb.textContent='Edit';
+      eb.onclick=function(){
+        if(!fed.hidden){ fed.hidden=true; fed.innerHTML=''; return; }
+        var chk=f.checkins==='default' ? (f.may_manage?'on':'off') : f.checkins;
+        fed.innerHTML=
+           '<div class="row"><label>Called</label><input class="fe-label" maxlength="31" value="'+esc(f.label||'')+'"></div>'
+          +'<div class="row"><label>Address</label><input class="fe-url" maxlength="128" value="'+esc(f.url||'')+'"></div>'
+          +'<div class="row"><label>Allowed to</label><select class="fe-kind">'
+          +  '<option value="public"'+(f.may_manage?'':' selected')+'>offer dates only</option>'
+          +  '<option value="manage"'+(f.may_manage?' selected':'')+'>offer dates, and add people here</option></select></div>'
+          +'<label class="chk"><input type="checkbox" class="fe-chk"'+(chk==='on'?' checked':'')+'>Send check-ins'
+          +  (f.asks_checkins?'':' <span class="hint">(this calendar does not ask for any yet)</span>')+'</label>'
+          +'<div class="row"><label>Priority</label><input type="number" class="fe-prio" min="0" max="255" value="'+(f.priority|0)+'"></div>'
+          +'<p class="hint">Priority decides which calendar wins when two publish the same date. Higher wins.</p>'
+          +'<p><button type="button" class="rowbtn fe-save">Save</button> <button type="button" class="fe-cancel">Cancel</button>'
+          +' <span class="hint fe-msg"></span></p>';
+        fed.hidden=false;
+        fed.querySelector('.fe-cancel').onclick=function(){ fed.hidden=true; fed.innerHTML=''; };
+        fed.querySelector('.fe-save').onclick=function(e){
+          var url=fed.querySelector('.fe-url').value.trim(), kind=fed.querySelector('.fe-kind').value,
+              msg=fed.querySelector('.fe-msg');
+          if(!/^https?:\/\//.test(url)){ msg.textContent='The address has to start with https:// or http://'; return; }
+          var lab=fed.querySelector('.fe-label').value.trim();
+          if(kind==='manage' && !f.may_manage && !confirm('"'+(lab||f.label||f.id)+'" will be able to add people to this reader and put names on them.\n\nOnly do this for a calendar you keep yourself.')) return;
+          var o={num:f.num,url:url,kind:kind,checkins:fed.querySelector('.fe-chk').checked?'on':'off',
+                 priority:fed.querySelector('.fe-prio').value||0};
+          if(lab) o.label=lab;
+          e.target.disabled=true; msg.textContent='Saving…';
+          post('/api/feed',o).then(function(j){
+            if(!j||!j.ok){ msg.textContent='Could not save.'; e.target.disabled=false; return; }
+            // Fetch now, so a changed address, or check-ins just allowed, show
+            // up today rather than at the next scheduled look.
+            post('/api/check',{what:'feeds'}).catch(function(){});
+            loadOccasions();
+          }).catch(function(){ msg.textContent='Could not reach the reader.'; e.target.disabled=false; });
+        };
+      };
+      acts.appendChild(eb);
       var tb=document.createElement('button'); tb.type='button';
       tb.textContent=f.enabled?'Stop following':'Follow again';
       tb.onclick=function(){
@@ -2734,7 +2792,8 @@ button.del{margin-left:1.2em !important;}
     if(kind==='manage' && !confirm('"'+(label||'This calendar')+'" will be able to add people to this reader and put names on them.\n\nOnly do this for a calendar you keep yourself.')) return;
 
     var btn=e.target; btn.disabled=true;
-    post('/api/feed',{id:id,url:url,label:label||'New calendar',kind:kind})
+    post('/api/feed',{id:id,url:url,label:label||'New calendar',kind:kind,
+                      checkins:document.getElementById('newfchk').checked?'on':'off'})
       .then(function(r){
         document.getElementById('newfurl').value='';
         document.getElementById('newflabel').value='';
@@ -3029,6 +3088,46 @@ button.del{margin-left:1.2em !important;}
 </script>
 
 <script>
+// --- check-ins (2.0.5) -------------------------------------------------------
+// The reader's own switch: WHETHER it reports. Where to is each calendar's
+// "Send check-ins" on the Occasions tab.
+(function(){
+  var on=document.getElementById('tlmOn'), msg=document.getElementById('tlmMsg');
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function ago(t){ var s=Math.max(0,Math.round(Date.now()/1000-t));
+    return s<90?'just now':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'; }
+  function show(d){
+    on.checked=!!d.on; on.disabled=false;
+    var h;
+    if(!d.on) h='Off. Nothing is sent and nothing is counted.';
+    else if(!d.to) h='On, but no calendar you follow is allowed to receive them, so nothing is sent.';
+    else h='On. Check-ins go to <b>'+esc(d.to.label)+'</b>.';
+    if(d.last && d.last.at){
+      h+=' Last sent '+ago(d.last.at)+(d.last.code===200?'.':' (no answer'+(d.last.code>0?', '+d.last.code:'')+').');
+    } else if(d.on && d.to) h+=' None sent since the reader started.';
+    msg.innerHTML=h;
+  }
+  function load(){
+    fetch('/api/telemetry',{cache:'no-store'}).then(function(r){return r.json();}).then(show)
+      .catch(function(){ msg.textContent='Could not reach the reader.'; });
+  }
+  on.onchange=function(){
+    if(!on.checked && !confirm('Turn check-ins off?\n\nThe counts it was keeping are cleared, not just held back.')){ on.checked=true; return; }
+    on.disabled=true;
+    fetch('/api/telemetry',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'on='+(on.checked?1:0)}).then(function(r){return r.json();}).then(function(d){
+        show(d);
+        // Switched on: send one now through an asked feeds check, then show it.
+        if(d.on && d.to) fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'what=feeds'})
+          .then(function(){ setTimeout(load,15000); }).catch(function(){});
+      }).catch(function(){ msg.textContent='Could not reach the reader.'; on.disabled=false; });
+  };
+  function maybe(){ var p=document.querySelector('.panel[data-tab="adv"]'); if(p&&!p.hidden) load(); }
+  window.addEventListener('hashchange',maybe);
+  document.getElementById('tabs').addEventListener('click',function(){ setTimeout(maybe,0); });
+  maybe();
+})();
+
 // --- trip, on its Occasions card -------------------------------------------
 // The device still keeps the trip as a setting (cfg), not an occasion record:
 // it is edited here and saved with a PARTIAL /save (no form=config), where an
