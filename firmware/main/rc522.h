@@ -13,6 +13,13 @@
 // Bring up SPI + the reader (hard reset, configure, antenna on).
 esp_err_t rc522_init(void);
 
+// Call from the polling task. Every couple of seconds, checks that the chip
+// still holds its set-up and sets it up again if not. Cheap when it is fine.
+void rc522_keep_alive(void);
+
+// Bench test: make the chip forget its set-up, as a supply glitch does.
+void rc522_drop(void);
+
 // Poll for a card. Returns true and fills uid (>=4 bytes) + *uid_len when a
 // card is present in the field; false otherwise.
 bool rc522_read_uid(uint8_t *uid, uint8_t *uid_len);

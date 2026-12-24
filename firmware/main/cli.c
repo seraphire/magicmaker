@@ -2163,8 +2163,15 @@ static int cmd_reader(int argc, char **argv)
         return 0;
     }
 #endif
+#if TRIGGER_USE_RC522
+    if (argc >= 2 && strcmp(argv[1], "drop") == 0) {
+        rc522_drop();
+        printf("reader chip reset - it should be set up again within about 2 s\n");
+        return 0;
+    }
+#endif
     if (argc >= 2 && strcmp(argv[1], "test") != 0) {
-        printf("usage: reader test | reader watch [secs] | reader wake reqa|wupa\n");
+        printf("usage: reader test | reader watch [secs] | reader wake reqa|wupa | reader drop\n");
         return 1;
     }
 

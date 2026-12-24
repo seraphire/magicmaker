@@ -1,5 +1,6 @@
 #include "leds.h"
 #include "pulsenv.h"
+#include "idleglow.h"
 #include "config.h"
 #include <math.h>
 #include <string.h>
@@ -87,9 +88,8 @@ void leds_set_idle_color(uint32_t rgb)
     s_idle_b =  rgb        & 0xFF;
 }
 
-// How fast the idle glow breathes, in radians per frame. A full off-on-off
-// cycle is 2*pi/IDLE_RATE frames, ~126 at 20 ms each, so about 2.5 s. The
-// end-of-moment fade is derived from this so the two stay in proportion.
+// Paces the end-of-moment fade only (FADE_OUT_FRAMES). The idle glow itself
+// runs from the clock - see idleglow.h.
 #define IDLE_RATE 0.05f
 
 // Frame counters advanced once per *_step() call (~50 fps from the main loop).
@@ -428,10 +428,7 @@ void leds_off(void)
 
 // Ease the strip down from whatever it's showing, instead of cutting to black.
 //
-// Duration is derived from the idle breathe rather than picked: a full off-on
-// cycle is 2*pi/IDLE_RATE frames, and this is a quarter of that - so the fade
-// out is exactly twice the speed of the glow fading back in, and the two stay
-// related if the idle speed is ever retuned.
+// A quarter of a 2*pi/IDLE_RATE-frame cycle: about 0.6 s at 20 ms a frame.
 #define FADE_OUT_FRAMES ((int)((2.0f * 3.14159265f / IDLE_RATE) / 4.0f))
 
 // An LED's light output follows its drive value, but the eye doesn't: perceived
@@ -1204,7 +1201,12 @@ void leds_idle_step(void)
         clear_all();
         return;
     }
-    float breathe = 0.5f + 0.5f * sinf(s_idle_frame * IDLE_RATE);   // slow 0..1
+    static float   phase = 0.0f;             // 0..1 through one breath
+    static int64_t last_us = 0;
+    int64_t now_us = esp_timer_get_time();
+    phase = idle_glow_advance(phase, now_us - last_us);
+    last_us = now_us;
+    float breathe = 0.5f + 0.5f * sinf(phase * 2.0f * 3.14159265f);   // slow 0..1
     // Scale the chosen colour by the breathe curve, keeping the same dim
     // ceiling the blue default had (40/255) so a bright colour can't glare.
     float k = breathe * (40.0f / 255.0f);
@@ -1216,7 +1218,6 @@ void leds_idle_step(void)
     for (int i = 0; i < s_mickey; i++)
         px(mickey_px(i), 0, 0, 0);
     show();
-    s_idle_frame++;
 }
 
 // Idle, with something waiting (a special line owed, or the reader needs help).

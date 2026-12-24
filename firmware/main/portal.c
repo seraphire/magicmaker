@@ -564,6 +564,10 @@ static esp_err_t logo_get(httpd_req_t *req)
 }
 
 // A small task that waits, then reboots - lets the HTTP response flush first.
+// 4 KB, not 2: the log hook puts a 224-byte line on this stack before printf
+// does its own work, and esp_restart() runs Wi-Fi's shutdown here too. On the
+// bench (23 Dec 2026) a restart asked for from the page came back as a crash.
+#define REBOOT_STACK 4096
 static void reboot_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
@@ -854,7 +858,7 @@ static esp_err_t save_post(httpd_req_t *req)
     httpd_resp_set_type(req, "text/html");
     if (s_ap_mode) {
         send_handoff_page(req, cfg.device_name);
-        xTaskCreate(reboot_task, "reboot", 2048, NULL, 5, NULL);   // apply Wi-Fi change
+        xTaskCreate(reboot_task, "reboot", REBOOT_STACK, NULL, 5, NULL);   // apply Wi-Fi change
     } else {
         // Normal-mode config change (name / trip date) - no reboot needed.
         // Re-point mDNS so "<name>.local" follows the new name immediately.
@@ -894,7 +898,7 @@ static esp_err_t forget_post(httpd_req_t *req)
         "<body style='font-family:sans-serif;background:#101018;color:#eee;padding:2em'>"
         "<h2>Wi-Fi forgotten</h2><p>Restarting into setup - reconnect to the "
         "MagicMaker setup network.</p></body>");
-    xTaskCreate(reboot_task, "reboot", 2048, NULL, 5, NULL);
+    xTaskCreate(reboot_task, "reboot", REBOOT_STACK, NULL, 5, NULL);
     return ESP_OK;
 }
 
@@ -908,7 +912,7 @@ static esp_err_t factory_post(httpd_req_t *req)
         "<body style='font-family:sans-serif;background:#101018;color:#eee;padding:2em'>"
         "<h2>Factory reset</h2><p>Everything erased. Restarting fresh.</p></body>");
     store_factory_reset();
-    xTaskCreate(reboot_task, "reboot", 2048, NULL, 5, NULL);
+    xTaskCreate(reboot_task, "reboot", REBOOT_STACK, NULL, 5, NULL);
     return ESP_OK;
 }
 
@@ -4423,7 +4427,7 @@ static esp_err_t api_reboot(httpd_req_t *req)
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "ok", true);
     esp_err_t r = send_json(req, root);
-    xTaskCreate(reboot_task, "reboot", 2048, NULL, 5, NULL);   // after the reply flushes
+    xTaskCreate(reboot_task, "reboot", REBOOT_STACK, NULL, 5, NULL);   // after the reply flushes
     return r;
 }
 

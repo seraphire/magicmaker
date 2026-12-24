@@ -312,6 +312,8 @@ bool trigger_poll(uint8_t *uid, uint8_t *uid_len)
         return false;
     }
 
+    rc522_keep_alive();        // a reader that lost its set-up reads nothing, for ever
+
     if (!rc522_read_uid(raw, &raw_len)) {
         // A miss. Only a RUN of them means the field is empty - one on its own
         // is the alternation above, and reacting to it is what made a resting

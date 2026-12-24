@@ -497,7 +497,7 @@
 // 1.5.0 would have accepted a pack it cannot use, installed all 167 files, and
 // then gone quiet in the ways that are hardest to see. Same number, different
 // firmware, is how that happens.
-#define FW_VERSION           "2.0.5"
+#define FW_VERSION           "2.0.6"
 // The shape of storage tree this image's own data partition image carries - the
 // layout number from docs/upgrade-staging.md §3.1 (1 = v1's flat cd/ +
 // Program/, 2 = sys/ + pak/<n>/ + my/). Informational only (the CLI prints it

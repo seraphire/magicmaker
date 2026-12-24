@@ -45,8 +45,7 @@ void leds_off(void);
 // moment: leds_off() cuts to black and the idle glow starts breathing up from
 // nothing, which reads as two abrupt events rather than one ending.
 //
-// Duration comes from the idle breathe - a quarter of its full cycle, so the
-// fade out is twice the speed of the glow coming back. Aborts early if the
+// Lasts about 0.6 s. Aborts early if the
 // registered abort check fires, so a new tap isn't left waiting on it.
 void leds_fade_out(void);
 

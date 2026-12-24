@@ -4,6 +4,17 @@ One entry per published firmware, newest first. Each entry is also the body of
 its GitHub release (seraphire/magicmaker), so write it for the people who own
 a reader, not for us.
 
+## 2.0.6 (24 December 2026)
+
+MagicMaker 2.0.6: a reader that stops noticing taps now fixes itself. Installs over the air on units running 2.0.0 or later.
+
+### Taps keep working
+- After a day or more of running, the card reader inside could lose its settings. The glow then breathed very slowly and taps did nothing until the unit was unplugged. The reader is now checked every couple of seconds and set up again if that happens.
+- The glow keeps its own time: one breath is about 6 seconds, whatever else the unit is doing.
+
+### Restarting from the page
+- Restarting from the settings page is now a clean restart. It used to end in a crash; the unit came back anyway.
+
 ## 2.0.5 (17 December 2026)
 
 MagicMaker 2.0.5: Walt's new start-up lines, check-ins you can switch from the page, and calendars you can edit. Installs over the air on units running 2.0.0 or later.

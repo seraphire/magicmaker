@@ -1,12 +1,16 @@
 #include "rc522.h"
 #include "config.h"
+#include "readercheck.h"
+#include "bootlog.h"
 
+#include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG = "rc522";
 static spi_device_handle_t s_spi = NULL;
@@ -60,6 +64,12 @@ static spi_device_handle_t s_spi = NULL;
 
 #define MAX_LEN         16
 
+// The longest any one wait on the chip may take. Its own receive timer ends a
+// wait after 15 ms, so this only bites when that timer is not running - a chip
+// that has lost its set-up. It used to be a count of 2000 register reads, which
+// is far longer and slowed the whole main loop.
+#define CHIP_WAIT_US    (25 * 1000)
+
 // ---------------------------------------------------------------------------
 // Low-level register access. Each is one SPI transaction with hardware CS,
 // which the MFRC522 SPI protocol is happy with.
@@ -99,6 +109,7 @@ static uint8_t rc522_to_card(uint8_t cmd, uint8_t *send, uint8_t sendLen,
     uint8_t status = MI_ERR;
     uint8_t irqEn = 0x00, waitIRq = 0x00, lastBits, n;
     int i;
+    bool answered;
 
     if (cmd == PCD_TRANSCEIVE) { irqEn = 0x77; waitIRq = 0x30; }
 
@@ -112,15 +123,15 @@ static uint8_t rc522_to_card(uint8_t cmd, uint8_t *send, uint8_t sendLen,
     rc522_write(CommandReg, cmd);
     if (cmd == PCD_TRANSCEIVE) set_bits(BitFramingReg, 0x80);   // StartSend
 
-    i = 2000;                                // ~ generous timeout
+    int64_t give_up = esp_timer_get_time() + CHIP_WAIT_US;
     do {
         n = rc522_read(CommIrqReg);
-        i--;
-    } while ((i != 0) && !(n & 0x01) && !(n & waitIRq));
+        answered = (n & 0x01) || (n & waitIRq);
+    } while (!answered && esp_timer_get_time() < give_up);
 
     clr_bits(BitFramingReg, 0x80);
 
-    if (i != 0 && !(rc522_read(ErrorReg) & 0x1B)) {
+    if (answered && !(rc522_read(ErrorReg) & 0x1B)) {
         status = MI_OK;
         if (n & irqEn & 0x01) status = MI_NOTAGERR;
         if (cmd == PCD_TRANSCEIVE) {
@@ -149,9 +160,9 @@ static void rc522_crc(const uint8_t *data, uint8_t len, uint8_t out[2])
 
     // Bounded, like rc522_to_card: a card pulled out of the field mid-command
     // must not wedge the poll task.
-    int i = 2000;
+    int64_t give_up = esp_timer_get_time() + CHIP_WAIT_US;
     uint8_t n;
-    do { n = rc522_read(DivIrqReg); i--; } while (i != 0 && !(n & 0x04));
+    do { n = rc522_read(DivIrqReg); } while (!(n & 0x04) && esp_timer_get_time() < give_up);
 
     out[0] = rc522_read(CRCResultRegL);
     out[1] = rc522_read(CRCResultRegM);
@@ -195,6 +206,94 @@ static rc522_stage_t cascade(uint8_t cmd, uint8_t part[4], uint8_t *sak)
 
 uint8_t rc522_version(void) { return rc522_read(VersionReg); }
 
+// Everything set-up writes that must still be there later. TxControl is the
+// antenna: only its two enable bits are ours. ModeReg is written but not
+// watched: nothing here depends on reading it back.
+static const reader_reg_t s_regs[] = {
+    { TModeReg,      0x8D, 0xFF },
+    { TPrescalerReg, 0x3E, 0xFF },
+    { TReloadRegL,   30,   0xFF },
+    { TReloadRegH,   0,    0xFF },
+    { TxASKReg,      0x40, 0xFF },
+    { TxControlReg,  0x03, 0x03 },
+};
+#define N_REGS ((int)(sizeof(s_regs) / sizeof(s_regs[0])))
+
+static uint32_t s_trusted;          // the ones that read back right at boot
+static int64_t  s_next_check_us;
+static int      s_fails;            // set-ups in a row that did not take
+static uint32_t s_recovered;        // times this boot
+static volatile bool s_drop;        // console asked for the fault, see rc522_drop()
+
+static uint32_t regs_held(uint8_t got[])
+{
+    for (int i = 0; i < N_REGS; i++) got[i] = rc522_read(s_regs[i].reg);
+    return reader_regs_held(s_regs, got, N_REGS);
+}
+
+// Reset the chip and write its set-up. Boot and recovery share it, so a
+// recovery is the same thing a restart does. Blocks for ~105 ms.
+static void rc522_setup(void)
+{
+    // Hard reset pulse, then soft reset.
+    gpio_set_level(RC522_RST_GPIO, 0);
+    vTaskDelay(pdMS_TO_TICKS(5) + 1);
+    gpio_set_level(RC522_RST_GPIO, 1);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    rc522_write(CommandReg, PCD_RESETPHASE);
+    vTaskDelay(pdMS_TO_TICKS(50));
+
+    // Timer + ASK modulation config (standard MFRC522 init).
+    rc522_write(TModeReg,      0x8D);
+    rc522_write(TPrescalerReg, 0x3E);
+    rc522_write(TReloadRegL,   30);
+    rc522_write(TReloadRegH,   0);
+    rc522_write(TxASKReg,      0x40);
+    rc522_write(ModeReg,       0x3D);
+    antenna_on();
+}
+
+// The fault on purpose, to test the recovery: only a flag here, because the
+// console is another task and the poll may be mid-transaction.
+void rc522_drop(void) { s_drop = true; }
+
+void rc522_keep_alive(void)
+{
+    int64_t now = esp_timer_get_time();
+    if (s_drop) {
+        s_drop = false;
+        ESP_LOGW(TAG, "resetting the reader chip on request");
+        rc522_write(CommandReg, PCD_RESETPHASE);
+        s_next_check_us = now + READER_CHECK_MS * 1000LL;
+        return;
+    }
+    if (!s_trusted || now < s_next_check_us) return;
+    s_next_check_us = now + READER_CHECK_MS * 1000LL;
+
+    uint8_t got[N_REGS];
+    // Read twice before believing it: one garbled SPI byte is not a lost chip.
+    if (reader_regs_ok(regs_held(got), s_trusted) ||
+        reader_regs_ok(regs_held(got), s_trusted)) { s_fails = 0; return; }
+
+    uint8_t v = rc522_version();
+    rc522_setup();
+    uint8_t after[N_REGS];
+    bool ok = reader_regs_ok(regs_held(after), s_trusted);
+    if (ok) { s_fails = 0; s_recovered++; }
+    else    s_fails++;
+    s_next_check_us = esp_timer_get_time() + reader_next_check_ms(s_fails) * 1000LL;
+
+    // Kept with the clip lines as well: the recent log holds about a day, and
+    // this is the line somebody comes looking for a week later.
+    char line[160];
+    snprintf(line, sizeof(line),
+             "(%lld) reader lost its set-up (version %02X, timer %02X/%02X/%02X, antenna %02X) - %s, %lu time(s) since power-on\n",
+             (long long)(now / 1000), v, got[0], got[1], got[2], got[5],
+             ok ? "set up again" : "set-up did NOT take", (unsigned long)s_recovered);
+    ESP_LOGW(TAG, "%.*s", (int)strlen(line) - 1, line);
+    if (ok || s_fails == 1) bootlog_clip(line);     // a dead reader must not fill it
+}
+
 esp_err_t rc522_init(void)
 {
     // RST pin: high = running.
@@ -225,22 +324,9 @@ esp_err_t rc522_init(void)
     err = spi_bus_add_device(RC522_SPI_HOST, &devcfg, &s_spi);
     if (err != ESP_OK) return err;
 
-    // Hard reset pulse, then soft reset.
-    gpio_set_level(RC522_RST_GPIO, 0);
-    vTaskDelay(pdMS_TO_TICKS(5));
-    gpio_set_level(RC522_RST_GPIO, 1);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    rc522_write(CommandReg, PCD_RESETPHASE);
-    vTaskDelay(pdMS_TO_TICKS(50));
-
-    // Timer + ASK modulation config (standard MFRC522 init).
-    rc522_write(TModeReg,      0x8D);
-    rc522_write(TPrescalerReg, 0x3E);
-    rc522_write(TReloadRegL,   30);
-    rc522_write(TReloadRegH,   0);
-    rc522_write(TxASKReg,      0x40);
-    rc522_write(ModeReg,       0x3D);
-    antenna_on();
+    rc522_setup();
+    uint8_t got[N_REGS];
+    s_trusted = regs_held(got);
 
     uint8_t v = rc522_version();
     // 0x82 is on this list because a reader on the bench reported it on
@@ -256,6 +342,9 @@ esp_err_t rc522_init(void)
                     : (v == 0x00 || v == 0xFF) ? "NO RESPONSE - check wiring/power!"
                     : "unknown";
     ESP_LOGI(TAG, "RC522 version 0x%02X (%s)", v, tag);
+    if (s_trusted != (1u << N_REGS) - 1)
+        ESP_LOGW(TAG, "set-up read back only in part (held 0x%02lX) - watching those",
+                 (unsigned long)s_trusted);
     return ESP_OK;
 }
 
